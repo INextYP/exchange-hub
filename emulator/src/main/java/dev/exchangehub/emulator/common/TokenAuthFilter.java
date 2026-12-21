@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 /**
  * Token check for the emulator APIs (no Spring Security here): {@code X-Admin-Token} for {@code /api/v1/admin/**},
@@ -18,6 +19,16 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 @Component
 public class TokenAuthFilter extends OncePerRequestFilter {
+
+    private static final String ADMIN_PREFIX = "/api/v1/admin";
+    private static final String HEALTH = "/actuator/health";
+    /** The same decoding the router applies: percent-decoded, path parameters ({@code ;x}) removed, duplicate slashes collapsed. */
+    private static final UrlPathHelper PATHS = new UrlPathHelper();
+
+    static {
+        PATHS.setUrlDecode(true);
+        PATHS.setRemoveSemicolonContent(true);
+    }
 
     private final EmulatorProperties props;
     private final Problems problems;
@@ -30,17 +41,20 @@ public class TokenAuthFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
             throws ServletException, IOException {
-        String path = req.getRequestURI();
-        if (path.startsWith("/api/v1/admin/")) {
+        String path = PATHS.getPathWithinApplication(req); // authorize what the router will match, not the raw URI
+        if (path.equals(HEALTH) || path.startsWith(HEALTH + "/")) {
+            chain.doFilter(req, res);
+            return;
+        }
+        // default deny: everything else needs a token; the admin area needs the admin token, the rest the client token
+        if (path.equals(ADMIN_PREFIX) || path.startsWith(ADMIN_PREFIX + "/")) {
             if (!matches(req.getHeader("X-Admin-Token"), props.adminToken())) {
                 reject(res, "INVALID_ADMIN_TOKEN", "missing or wrong X-Admin-Token");
                 return;
             }
-        } else if (path.equals("/api/v1/operations") || path.startsWith("/api/v1/operations/")) {
-            if (!matches(req.getHeader("X-Client-Token"), props.clientToken())) {
-                reject(res, "INVALID_CLIENT_TOKEN", "missing or wrong X-Client-Token");
-                return;
-            }
+        } else if (!matches(req.getHeader("X-Client-Token"), props.clientToken())) {
+            reject(res, "INVALID_CLIENT_TOKEN", "missing or wrong X-Client-Token");
+            return;
         }
         chain.doFilter(req, res);
     }
