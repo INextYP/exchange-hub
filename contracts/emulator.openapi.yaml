@@ -73,7 +73,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '429':
-          description: Too many requests (transient). The emulator always sends `Retry-After: 5` (seconds).
+          description: 'Too many requests (transient). The emulator always sends `Retry-After: 5` (seconds).'
           headers:
             Retry-After:
               schema: { type: integer, minimum: 0 }
