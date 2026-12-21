@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "PostToolUseFailure": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }],
+    "PreCompact": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/tools/agent-log/hook.mjs\"", "timeout": 15 }] }]
+  }
+}
