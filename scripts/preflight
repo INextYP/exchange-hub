@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Environment preflight (Linux/macOS/Git Bash). Windows cmd/PowerShell: scripts\preflight.cmd
+exec node "$(dirname "$0")/preflight.mjs" "$@"
