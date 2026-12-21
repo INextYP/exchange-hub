@@ -15,16 +15,18 @@ Gradle-многомодульный проект:
 
 | Модуль | Может зависеть от |
 |---|---|
-| `tasks` | `identity`, `common` |
-| `dispatch` | `tasks`, `common` |
-| `inbound` | `tasks`, `common` |
-| `operator` | `tasks`, `dispatch`, `inbound`, `identity`, `common` |
-| `reconciliation` | `tasks`, `dispatch` (клиент внешней системы), `identity`, `common` |
-| `audit` | `tasks` (события), `identity`, `common` |
-| `demo` | `dispatch` (клиент), `common` |
-| `identity` | `common` |
+| `audit` | `common` (самый нижний: остальные пишут в него через `AuditLog` в своей транзакции) |
+| `identity` | `audit`, `common` |
+| `tasks` | `identity`, `audit`, `common` |
+| `dispatch` | `tasks`, `audit`, `common` |
+| `inbound` | `tasks`, `audit`, `common` |
+| `operator` | `tasks`, `dispatch`, `inbound`, `identity`, `audit`, `common` |
+| `reconciliation` | `tasks`, `dispatch` (клиент внешней системы), `identity`, `audit`, `common` |
+| `demo` | `dispatch` (клиент), `identity`, `audit`, `common` |
 
-Межмодульное взаимодействие — через публичные API-пакеты модулей (`<module>` корень или `api`) и доменные события (`TaskTransitioned` и др.). Внутренности (`internal`) недоступны другим модулям.
+Межмодульное взаимодействие — через публичные классы корневого пакета модуля и синхронные доменные события (`TaskTransitioned` и др., `@EventListener` в той же транзакции). Внутренности (подпакеты, `internal`) недоступны другим модулям. Пример: создание задания (T1) публикует событие, модуль `dispatch` в той же транзакции создаёт запись outbox — так `tasks` не зависит от `dispatch`.
+
+Уточнение 2026-12-21 (фаза 2): `audit` сделан нижним модулем вместо «слушателя событий `tasks`» — аудит пишут и `operator`, и `inbound`, и `reconciliation`, и `demo`, и `identity` (вход); зависимость «аудит → все» была бы циклом.
 
 ## Последствия
 - Эмулятор подключается к тестам `app` только как `testImplementation` и поднимается отдельным `SpringApplication`-контекстом на своём порту со своей БД — реальный HTTP, никаких моков.

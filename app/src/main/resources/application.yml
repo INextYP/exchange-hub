@@ -1,0 +1,55 @@
+server:
+  port: ${APP_PORT:8080}
+  servlet:
+    session:
+      cookie:
+        same-site: lax
+        http-only: true
+
+spring:
+  application:
+    name: exchange-hub
+  datasource:
+    url: ${APP_DB_URL:jdbc:postgresql://localhost:5434/exchange_hub}
+    username: ${APP_DB_USER:exchange_hub}
+    password: ${APP_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration/app
+  jackson:
+    default-property-inclusion: always
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,modulith
+
+exchange-hub:
+  inbound:
+    hmac-secret: ${INBOUND_HMAC_SECRET:}
+    signature-window: 300s
+    max-body-bytes: 65536
+    reprocess-after: 60s
+  emulator:
+    base-url: ${EMULATOR_BASE_URL:http://localhost:8081}
+    client-token: ${EMULATOR_CLIENT_TOKEN:}
+    admin-token: ${EMULATOR_ADMIN_TOKEN:}
+    connect-timeout: 2s
+    read-timeout: 5s
+  dispatch:
+    scheduler-enabled: true
+    poll-interval: 500ms
+    batch-size: 20
+    lease: 60s
+    backoff-base: 2s
+    backoff-cap: 5m
+    attention-after: 15m
+    result-timeout: 10m
+  idempotency:
+    similar-window: 30m
+  demo:
+    enabled: ${DEMO_ENABLED:false}

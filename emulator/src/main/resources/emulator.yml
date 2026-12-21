@@ -1,0 +1,35 @@
+# Emulator configuration. Loaded via spring.config.name=emulator so it never collides with the main
+# application's application.yml on a shared test classpath (ADR-0007).
+server:
+  port: ${EMULATOR_PORT:8081}
+
+spring:
+  application:
+    name: exchange-hub-emulator
+  datasource:
+    url: ${EMULATOR_DB_URL:jdbc:postgresql://localhost:5434/emulator}
+    username: ${EMULATOR_DB_USER:emulator}
+    password: ${EMULATOR_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration/emulator
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+emulator:
+  client-token: ${EMULATOR_CLIENT_TOKEN:}
+  admin-token: ${EMULATOR_ADMIN_TOKEN:}
+  callback-url: ${EMULATOR_CALLBACK_URL:http://localhost:8080/api/inbound/results}
+  hmac-secret: ${INBOUND_HMAC_SECRET:}
+  scheduler-enabled: true
+  poll-interval: 300ms
+  delivery-backoff-base: 1s
+  delivery-backoff-cap: 1m
+  default-execution-delay: 1s

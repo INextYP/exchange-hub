@@ -1,0 +1,83 @@
+-- External system emulator schema. Everything that drives behaviour (operations, executions, queues,
+-- fault configuration) is persisted: an emulator restart loses nothing (D08, spec §6.2).
+
+create table operations (
+    operation_key  uuid primary key,
+    operation_type text        not null,
+    payload        text        not null,          -- canonical JSON of the payload
+    payload_hash   char(64)    not null,
+    status         text        not null check (status in ('RECEIVED', 'COMPLETED', 'FAILED')),
+    received_at    timestamptz not null,
+    executed_at    timestamptz,
+    submissions    integer     not null default 1,
+    next_sequence  integer     not null default 1,
+    result_outcome text check (result_outcome in ('SUCCEEDED', 'FAILED')),
+    result_code    text
+);
+
+-- every attemptId seen per operation (submissions and status requests), in arrival order
+create table operation_attempts (
+    id            bigserial primary key,
+    operation_key uuid        not null,
+    attempt_id    uuid        not null,
+    kind          text        not null check (kind in ('SUBMIT', 'STATUS', 'STATUS_BATCH')),
+    at            timestamptz not null
+);
+
+create index ix_op_attempts_key on operation_attempts (operation_key, id);
+
+-- the independent execution fact: primary key = at most one execution per operation key (D03).
+-- No foreign key on purpose: "forget operation" keeps the execution history for the independent counter.
+create table executions (
+    operation_key uuid primary key,
+    executed_at   timestamptz not null,
+    outcome       text        not null check (outcome in ('SUCCEEDED', 'FAILED')),
+    result_code   text
+);
+
+create table execution_queue (
+    operation_key uuid primary key references operations (operation_key) on delete cascade,
+    due_at        timestamptz not null
+);
+
+create index ix_exec_queue_due on execution_queue (due_at);
+
+-- outgoing result/progress messages; also the message log used for status.latestResult
+create table outbound_messages (
+    id            uuid primary key,
+    message_id    uuid        not null,
+    operation_key uuid        not null references operations (operation_key) on delete cascade,
+    sequence      integer     not null,
+    kind          text        not null check (kind in ('PROGRESS', 'RESULT', 'GARBAGE')),
+    body          text        not null,
+    state         text        not null check (state in ('PENDING', 'DELIVERED', 'DROPPED', 'REJECTED')),
+    due_at        timestamptz not null,
+    attempts      integer     not null default 0,
+    last_error    text,
+    created_at    timestamptz not null,
+    delivered_at  timestamptz
+);
+
+create index ix_outbound_due on outbound_messages (due_at) where state = 'PENDING';
+create index ix_outbound_op on outbound_messages (operation_key, sequence);
+
+-- garbage messages are not tied to an operation
+create table garbage_messages (
+    id         uuid primary key,
+    body       text        not null,
+    state      text        not null check (state in ('PENDING', 'DELIVERED', 'REJECTED')),
+    due_at     timestamptz not null,
+    attempts   integer     not null default 0,
+    created_at timestamptz not null
+);
+
+create table fault_config (
+    id         integer primary key check (id = 1),
+    config     text        not null,              -- JSON FaultConfig
+    updated_at timestamptz not null
+);
+
+create table counters (
+    name  text primary key,
+    value bigint not null
+);
