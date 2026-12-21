@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Required check: compile everything, unit/modularity/infrastructure tests against PostgreSQL via Testcontainers.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and fast tests (no acceptance tag)
+        run: ./gradlew build -Ptests=fast --console=plain
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-test-reports
+          path: '**/build/reports/tests/'
+          retention-days: 7
+
+  # Required check: OpenAPI contracts lint + agent-log tooling tests.
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint:contracts
+      - run: pnpm test:agent-log
+
+  # Acceptance suite (real app + real emulator + PostgreSQL). Not a required check while the suite is red
+  # (phase 2/3, docs/plan.md); becomes required once it is fully green. The job summary lists pass/fail counts.
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Acceptance tests
+        run: ./gradlew :app:test -Ptests=acceptance --console=plain
+      - name: Summary
+        if: always()
+        run: |
+          node -e '
+          const fs = require("fs"), dir = "app/build/test-results/test";
+          if (!fs.existsSync(dir)) { console.log("no results"); process.exit(0); }
+          let t = 0, f = 0, rows = [];
+          for (const file of fs.readdirSync(dir).filter(x => x.endsWith(".xml"))) {
+            const s = fs.readFileSync(dir + "/" + file, "utf8");
+            const m = s.match(/<testsuite name="([^"]+)" tests="(\d+)" skipped="\d+" failures="(\d+)" errors="(\d+)"/);
+            if (!m) continue;
+            const bad = +m[3] + +m[4]; t += +m[2]; f += bad;
+            rows.push(`| ${m[1].split(".").pop()} | ${m[2] - bad} | ${bad} |`);
+          }
+          const out = [`### Acceptance: ${t - f}/${t} green`, "", "| Suite | green | red |", "|---|---|---|", ...rows].join("\n");
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + "\n");
+          console.log(out);'
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-test-reports
+          path: app/build/reports/tests/
+          retention-days: 7
