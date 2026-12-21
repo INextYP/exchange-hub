@@ -19,13 +19,14 @@ T0: 2026-12-21T14:44:23+03:00 | Срок: 2026-12-24T14:44:23+03:00 (T0+72ч) | 
 - Реестр: исправлен расчёт начала сессии субагента (первая запись — вложение со временем родителя), тест добавлен.
 - Репозиторий: https://github.com/INextYP/exchange-hub (публичный), remote переключён на HTTPS.
 
-- Фаза 2 (ветка `feat/skeleton-red-tests`): Gradle-каркас `app` + `emulator` (Boot 4.2.1, Modulith 2.2.0, Java 25), Flyway V1 обеих БД, тестовая инфраструктура (`TestSystem`: два контекста на свободных портах, общий `MutableClock`, точки сбоев, `pump()`), `docs/scenarios.md`, 55 приёмочных тестов. Локально на PG 5434: `InfrastructureTest` 2/2 и `ModularityTest` 3/3 зелёные; приёмочные 53 красные по делу (нет эндпоинтов: 401 на вход и API управления эмулятора), 2 зелёные (`sAud2` — триггер в схеме; `sD08_3` — случайно, 401 даёт стандартная Spring Security).
+- Фаза 2 (ветка `feat/skeleton-red-tests`): Gradle-каркас `app` + `emulator` (Boot 4.2.1, Modulith 2.2.0, Java 25), Flyway V1 обеих БД, тестовая инфраструктура (`TestSystem`: два контекста на свободных портах, общий `MutableClock`, точки сбоев, `pump()`), `docs/scenarios.md`, 54 приёмочных теста. Локально на PG 5434: `InfrastructureTest` 2/2 и `ModularityTest` 3/3 зелёные; приёмочные 53 красные по делу (нет эндпоинтов: 401 на вход и API управления эмулятора), 1 зелёный (`sAud2` — триггер append-only в схеме). `sD08_3` по указанию руководителя (H05) переделан: проверяет `code=INVALID_CLIENT_TOKEN`/`INVALID_ADMIN_TOKEN` в Problem Details (коды добавлены в контракт эмулятора и спеку §6) — теперь красный по делу.
+- Храповик приёмочных (H05): `tools/ci/acceptance-ratchet.mjs` + 9 тестов, базовая линия `ci/acceptance-baseline.json` (сейчас 1/54), обязательная проверка CI `acceptance-ratchet`.
 - 2026-12-21 15:46 — переход на PR (H04). Сверка с документацией, не по памяти: локальная справка `gh pr merge --help` (`--merge`), `gh repo edit --help` (`--enable-squash-merge`, `--enable-rebase-merge`), `gh pr create/review --help`; документация GitHub через субагент web-fetch: REST «Update branch protection» (`required_status_checks.checks[].context`, `required_approving_review_count` 0–6, `enforce_admins`), «About protected branches» (PR обязателен — прямой пуш запрещён; защищённые ветки доступны в публичных репозиториях на Free), REST «Update a repository» (`allow_merge_commit/allow_squash_merge/allow_rebase_merge`), REST reviews/comments (`event: COMMENT`, `comments[{path,line,side,body}]`, ответ — `/comments/{id}/replies`). Не подтверждено документацией и проверяется на деле: имя проверки Actions = имя задачи; может ли автор оставлять ревью `COMMENT` на свой PR.
 - Тег `phase-1` на ecb7efb (аннотированный), отправлен в origin.
 
 ## Дальше
 
-1. PR1: CI на ветке → защита `main` с обязательными `build`, `node` → ревью субагентом комментариями в PR → ответы → **СТОП 2** (ссылка руководителю).
+1. PR1: CI на ветке → защита `main` с обязательными `build`, `node`, `acceptance-ratchet` (без обязательных одобрений, H05) → ревью субагентом комментариями в PR → ответы → **СТОП 2** (ссылка руководителю).
 2. После «да»: PR2 `feat/emulator` и далее по `docs/plan.md`.
 
 ## Инциденты
