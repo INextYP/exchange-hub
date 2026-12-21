@@ -102,5 +102,6 @@ jobs:
         continue-on-error: true
       - name: Compare with base baseline
         env:
-          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          # PR → the target branch; push to main / manual run → origin/main (fails closed if the ref is missing)
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
         run: node tools/ci/acceptance-ratchet.mjs --results acceptance-junit --base-ref "$BASE_REF"

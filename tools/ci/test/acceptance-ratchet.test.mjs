@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { check, collectResults, formatBaseline, parseBaseline } from '../acceptance-ratchet.mjs';
+import { check, collectResults, formatBaseline, parseBaseline, readAtRef } from '../acceptance-ratchet.mjs';
 
 const P = 'dev.exchangehub.app.acceptance.';
 
@@ -73,4 +73,12 @@ test('missing base baseline (first PR) is treated as empty', () => {
   const text = formatBaseline(new Set(['B.b', 'A.a']));
   assert.deepEqual(parseBaseline(text).tests, ['A.a', 'B.b']);
   assert.equal(JSON.parse(text).green, 2);
+});
+
+test('base ref fails closed: empty or unknown ref throws, missing file at a real ref is empty', () => {
+  const git = (args) => (args[0] === 'rev-parse' ? (args[3].startsWith('origin/main') ? 'abc\n' : null) : null);
+  assert.throws(() => readAtRef('', 'f', git), /required/);
+  assert.throws(() => readAtRef(undefined, 'f', git), /required/);
+  assert.throws(() => readAtRef('origin/nope', 'f', git), /not found/);
+  assert.equal(readAtRef('origin/main', 'f', git), null);
 });

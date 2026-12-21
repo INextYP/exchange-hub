@@ -73,11 +73,21 @@ export function check({ results, base, head }) {
   return { ok, regressions, unlisted, listedButRed, summary: lines.join('\n') + '\n' };
 }
 
-function readAtRef(ref, file) {
+/**
+ * Baseline file at a git ref. Fails closed (review PR1 #7): an unresolvable ref throws; only a ref that exists
+ * but has no baseline file yet (before the first ratchet PR is merged) yields an empty baseline.
+ */
+export function readAtRef(ref, file, git = gitRun) {
+  if (!ref || !ref.trim()) throw new Error('--base-ref is required (empty ref would silently disable the regression check)');
+  if (git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) === null) throw new Error(`base ref not found: ${ref}`);
+  return git(['show', `${ref}:${file}`]); // null → file absent at that commit
+}
+
+function gitRun(args) {
   try {
-    return execFileSync('git', ['show', `${ref}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
-    return null; // file absent at ref (first PR) → empty baseline
+    return null;
   }
 }
 
@@ -92,8 +102,13 @@ function main(argv) {
     console.log(`${BASELINE_PATH}: ${results.green.size}/${results.all.size} green`);
     return;
   }
-  const baseRef = arg('--base-ref');
-  const base = parseBaseline(baseRef ? readAtRef(baseRef, BASELINE_PATH) : null);
+  let base;
+  try {
+    base = parseBaseline(readAtRef(arg('--base-ref'), BASELINE_PATH));
+  } catch (e) {
+    console.error(`acceptance ratchet: ${e.message}`);
+    process.exit(2);
+  }
   const head = parseBaseline(fs.existsSync(BASELINE_PATH) ? fs.readFileSync(BASELINE_PATH, 'utf8') : null);
   const r = check({ results, base, head });
   console.log(r.summary);
