@@ -58,12 +58,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SubmitOperationResponse' }
         '400':
-          description: Malformed request (permanent).
+          description: 'Malformed request (permanent), `code = BAD_REQUEST`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '409':
-          description: Same `operationKey` already used with a different payload (permanent).
+          description: 'Same `operationKey` already used with a different payload (permanent), `code = OPERATION_KEY_CONFLICT`. The attempt is not recorded.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -73,7 +73,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '429':
-          description: 'Too many requests (transient). The emulator always sends `Retry-After: 5` (seconds).'
+          description: 'Too many requests (transient), `code = RATE_LIMITED`. The emulator always sends `Retry-After: 5` (seconds).'
           headers:
             Retry-After:
               schema: { type: integer, minimum: 0 }
@@ -82,7 +82,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '503':
-          description: Service unavailable (transient).
+          description: 'Service unavailable (transient), `code = SERVICE_UNAVAILABLE`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -102,12 +102,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OperationStatus' }
         '404':
-          description: Operation unknown — safe to submit.
+          description: 'Operation unknown, safe to submit; `code = OPERATION_NOT_FOUND`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '503':
-          description: Service unavailable (transient).
+          description: 'Service unavailable (transient), `code = SERVICE_UNAVAILABLE`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -147,7 +147,7 @@ paths:
                     type: array
                     items: { type: string, format: uuid }
         '503':
-          description: Service unavailable.
+          description: 'Service unavailable (transient), `code = SERVICE_UNAVAILABLE`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
