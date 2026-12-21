@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Required check: compile everything, unit/modularity/infrastructure tests against PostgreSQL via Testcontainers.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and fast tests (no acceptance tag)
+        run: ./gradlew build -Ptests=fast --console=plain
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-test-reports
+          path: '**/build/reports/tests/'
+          retention-days: 7
+
+  # Required check: OpenAPI contracts lint + tooling tests (agent-log, acceptance ratchet).
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint:contracts
+      - run: pnpm test:tools
+
+  # Acceptance suite (real app + real emulator + PostgreSQL). Not a required check while the suite is red
+  # (docs/plan.md); its results feed the required acceptance-ratchet job below. Becomes required once fully green.
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Acceptance tests
+        run: ./gradlew :app:test -Ptests=acceptance --console=plain
+      - name: Upload JUnit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-junit
+          path: app/build/test-results/test/*.xml
+          retention-days: 7
+      - name: Upload HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-test-reports
+          path: app/build/reports/tests/
+          retention-days: 7
+
+  # Required check (H05): red acceptance tests do not block merging, regressions do. Every test green in the
+  # base branch must stay green, and ci/acceptance-baseline.json must list exactly the tests green now.
+  acceptance-ratchet:
+    needs: acceptance
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: acceptance-junit
+          path: acceptance-junit
+        continue-on-error: true
+      - name: Compare with base baseline
+        env:
+          # PR → the target branch; push to main / manual run → origin/main (fails closed if the ref is missing)
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
+        run: node tools/ci/acceptance-ratchet.mjs --results acceptance-junit --base-ref "$BASE_REF"

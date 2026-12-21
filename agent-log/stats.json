@@ -1,36 +1,36 @@
 {
-  "generated_at": "2026-12-21T15:19:08.354+03:00",
+  "generated_at": "2026-12-21T16:18:04.863+03:00",
   "t0": "2026-12-21T14:44:23+03:00",
-  "submitted_at": "2026-12-21T15:19:08.354+03:00",
-  "calendar_duration_seconds": 2085,
+  "submitted_at": "2026-12-21T16:18:04.862+03:00",
+  "calendar_duration_seconds": 5622,
   "calendar_duration_note": "T0 (PROGRESS.md, первая строка) → время итогового коммита",
-  "sessions_wall_time_sum_seconds": 2558,
+  "sessions_wall_time_sum_seconds": 6687,
   "sessions_wall_time_note": "сумма (конец − начало) по всем сессиям и субагентам; параллельные сессии суммируются, поэтому может превышать календарную длительность",
-  "sessions_active_time_sum_seconds": 2250,
+  "sessions_active_time_sum_seconds": 5723,
   "sessions_active_time_note": "сумма интервалов между соседними записями транскрипта, паузы длиннее 5 мин не учитываются",
   "tokens_total": {
-    "input_tokens": 176,
-    "output_tokens": 211239,
-    "cache_creation_input_tokens": 455026,
-    "cache_read_input_tokens": 11578828
+    "input_tokens": 510,
+    "output_tokens": 437751,
+    "cache_creation_input_tokens": 1046188,
+    "cache_read_input_tokens": 42801482
   },
   "tokens_by_model": {
     "claude-opus-5-5": {
-      "input_tokens": 170,
-      "output_tokens": 204876,
-      "cache_creation_input_tokens": 366187,
-      "cache_read_input_tokens": 11518217
+      "input_tokens": 494,
+      "output_tokens": 420894,
+      "cache_creation_input_tokens": 884987,
+      "cache_read_input_tokens": 42602517
     },
     "claude-haiku-5-5": {
-      "input_tokens": 6,
-      "output_tokens": 6363,
-      "cache_creation_input_tokens": 88839,
-      "cache_read_input_tokens": 60611
+      "input_tokens": 16,
+      "output_tokens": 16857,
+      "cache_creation_input_tokens": 161201,
+      "cache_read_input_tokens": 198965
     }
   },
   "tokens_note": "из поля message.usage транскриптов, по одному разу на message.id; cache_* — входные токены из кеша/в кеш",
-  "tool_calls_total": 167,
-  "sessions_count": 3,
+  "tool_calls_total": 360,
+  "sessions_count": 5,
   "cost": null,
   "currency": null,
   "cost_note": "подписка Claude, стоимость за токены недоступна",
@@ -43,32 +43,32 @@
       "type": "main",
       "model": "claude-opus-5-5",
       "usage": {
-        "input_tokens": 150,
-        "output_tokens": 165401,
-        "cache_creation_input_tokens": 232571,
-        "cache_read_input_tokens": 10860338
+        "input_tokens": 402,
+        "output_tokens": 339057,
+        "cache_creation_input_tokens": 545068,
+        "cache_read_input_tokens": 36955416
       },
       "usage_by_model": {
         "claude-opus-5-5": {
-          "input_tokens": 150,
-          "output_tokens": 165401,
-          "cache_creation_input_tokens": 232571,
-          "cache_read_input_tokens": 10860338
+          "input_tokens": 402,
+          "output_tokens": 339057,
+          "cache_creation_input_tokens": 545068,
+          "cache_read_input_tokens": 36955416
         }
       },
-      "tool_calls": 147,
+      "tool_calls": 294,
       "tool_calls_by_name": {
-        "Read": 5,
-        "Bash": 42,
-        "Agent": 2,
-        "Write": 32,
-        "Edit": 66
+        "Read": 9,
+        "Bash": 135,
+        "Agent": 4,
+        "Write": 71,
+        "Edit": 75
       },
-      "user_prompts": 3,
-      "assistant_messages": 74,
+      "user_prompts": 7,
+      "assistant_messages": 195,
       "api_errors": 0,
-      "wall_seconds": 2102,
-      "active_seconds": 1794
+      "wall_seconds": 5640,
+      "active_seconds": 4676
     },
     {
       "id": "ac6a8b8d7f19348db",
@@ -132,6 +132,68 @@
       "api_errors": 0,
       "wall_seconds": 405,
       "active_seconds": 405
+    },
+    {
+      "id": "aed984e7bcfa5b552",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 10,
+        "output_tokens": 10494,
+        "cache_creation_input_tokens": 72362,
+        "cache_read_input_tokens": 138354
+      },
+      "usage_by_model": {
+        "claude-haiku-5-5": {
+          "input_tokens": 10,
+          "output_tokens": 10494,
+          "cache_creation_input_tokens": 72362,
+          "cache_read_input_tokens": 138354
+        }
+      },
+      "tool_calls": 7,
+      "tool_calls_by_name": {
+        "WebFetch": 6,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 4,
+      "api_errors": 0,
+      "wall_seconds": 55,
+      "active_seconds": 55
+    },
+    {
+      "id": "a343e7b106dbc9ac6",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 72,
+        "output_tokens": 42362,
+        "cache_creation_input_tokens": 206303,
+        "cache_read_input_tokens": 4989222
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 72,
+          "output_tokens": 42362,
+          "cache_creation_input_tokens": 206303,
+          "cache_read_input_tokens": 4989222
+        }
+      },
+      "tool_calls": 39,
+      "tool_calls_by_name": {
+        "Bash": 36,
+        "Read": 1,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 36,
+      "api_errors": 0,
+      "wall_seconds": 536,
+      "active_seconds": 536
     }
   ]
 }

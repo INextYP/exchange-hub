@@ -15,16 +15,20 @@ Gradle-многомодульный проект:
 
 | Модуль | Может зависеть от |
 |---|---|
-| `tasks` | `identity`, `common` |
-| `dispatch` | `tasks`, `common` |
-| `inbound` | `tasks`, `common` |
-| `operator` | `tasks`, `dispatch`, `inbound`, `identity`, `common` |
-| `reconciliation` | `tasks`, `dispatch` (клиент внешней системы), `identity`, `common` |
-| `audit` | `tasks` (события), `identity`, `common` |
-| `demo` | `dispatch` (клиент), `common` |
-| `identity` | `common` |
+| `audit` | `common` (самый нижний: остальные пишут в него через `AuditLog` в своей транзакции) |
+| `identity` | `audit`, `common` |
+| `tasks` | `identity`, `audit`, `common` |
+| `dispatch` | `tasks`, `audit`, `common` |
+| `inbound` | `tasks`, `audit`, `common` |
+| `operator` | `tasks`, `dispatch`, `inbound`, `identity`, `audit`, `common` |
+| `reconciliation` | `tasks`, `dispatch` (клиент внешней системы), `identity`, `audit`, `common` |
+| `demo` | `dispatch` (клиент), `identity`, `audit`, `common` |
 
-Межмодульное взаимодействие — через публичные API-пакеты модулей (`<module>` корень или `api`) и доменные события (`TaskTransitioned` и др.). Внутренности (`internal`) недоступны другим модулям.
+Межмодульное взаимодействие — через публичные классы корневого пакета модуля и синхронные доменные события (`TaskTransitioned` и др., `@EventListener` в той же транзакции). Внутренности (подпакеты, `internal`) недоступны другим модулям. Пример: создание задания (T1) публикует событие, модуль `dispatch` в той же транзакции создаёт запись outbox — так `tasks` не зависит от `dispatch`.
+
+Уточнение 2026-12-21 (фаза 2): `audit` сделан нижним модулем вместо «слушателя событий `tasks`» — аудит пишут и `operator`, и `inbound`, и `reconciliation`, и `demo`, и `identity` (вход); зависимость «аудит → все» была бы циклом.
+
+Уточнение 2026-12-21 (ревью PR1, замечание 6): применение внешнего сообщения — правило порядка по `sequence` (ADR-0003) и вставка ключа дедупликации в `processed_message` — нужно трём модулям: `inbound` (push), `dispatch` (`latestResult` из запроса статуса, spec §6.3, §7.3) и `reconciliation` (`APPLY_EXTERNAL_STATE`, §8). Чтобы не вводить зависимостей `dispatch → inbound` и `reconciliation → inbound`, этот шаг принадлежит модулю **`tasks`** (публичный API применения внешнего сообщения; `tasks` владеет таблицей `processed_message`). `inbound` отвечает за сырое сохранение, подпись, разбор, схему и карантин и вызывает `tasks`. Граф зависимостей не меняется. Реализация — PR3/PR5.
 
 ## Последствия
 - Эмулятор подключается к тестам `app` только как `testImplementation` и поднимается отдельным `SpringApplication`-контекстом на своём порту со своей БД — реальный HTTP, никаких моков.

@@ -6,7 +6,8 @@ T0: 2026-12-21T14:44:23+03:00 | Срок: 2026-12-24T14:44:23+03:00 (T0+72ч) | 
 
 ## Текущая фаза
 
-СТОП 1 пройден 2026-12-21 15:26 (H03). **Фаза 2** — каркас и красные приёмочные тесты.
+СТОП 1 пройден 2026-12-21 15:26 (H03). **Фаза 2** — каркас и красные приёмочные тесты, PR1 `feat/skeleton-red-tests`.
+**Процесс с фазы 2 (H04):** ветки и PR через `gh`, `main` защищён (только PR + зелёный CI), слияние только merge commit; разбивка на PR — `docs/plan.md`, правила — `CLAUDE.md`. «СТОП» = PR готов и ждёт руководителя. Фаза 1 — тег `phase-1` (ecb7efb), коммиты фазы 1 шли напрямую в `main`.
 
 ## Сделано
 
@@ -18,15 +19,26 @@ T0: 2026-12-21T14:44:23+03:00 | Срок: 2026-12-24T14:44:23+03:00 (T0+72ч) | 
 - Реестр: исправлен расчёт начала сессии субагента (первая запись — вложение со временем родителя), тест добавлен.
 - Репозиторий: https://github.com/INextYP/exchange-hub (публичный), remote переключён на HTTPS.
 
-## Дальше (после «да» на СТОП 1)
+- Фаза 2 (ветка `feat/skeleton-red-tests`): Gradle-каркас `app` + `emulator` (Boot 4.2.1, Modulith 2.2.0, Java 25), Flyway V1 обеих БД, тестовая инфраструктура (`TestSystem`: два контекста на свободных портах, общий `MutableClock`, точки сбоев, `pump()`), `docs/scenarios.md`, 54 приёмочных теста (после ревью — 55). Локально на PG 5434: `InfrastructureTest` 2/2 и `ModularityTest` 3/3 зелёные; приёмочные 53 красные по делу (нет эндпоинтов: 401 на вход и API управления эмулятора), 1 зелёный (`sAud2` — триггер append-only в схеме). `sD08_3` по указанию руководителя (H05) переделан: проверяет `code=INVALID_CLIENT_TOKEN`/`INVALID_ADMIN_TOKEN` в Problem Details (коды добавлены в контракт эмулятора и спеку §6) — теперь красный по делу.
+- Храповик приёмочных (H05): `tools/ci/acceptance-ratchet.mjs` + 9 тестов, базовая линия `ci/acceptance-baseline.json` (сейчас 1/54), обязательная проверка CI `acceptance-ratchet`.
+- 2026-12-21 15:46 — переход на PR (H04). Сверка с документацией, не по памяти: локальная справка `gh pr merge --help` (`--merge`), `gh repo edit --help` (`--enable-squash-merge`, `--enable-rebase-merge`), `gh pr create/review --help`; документация GitHub через субагент web-fetch: REST «Update branch protection» (`required_status_checks.checks[].context`, `required_approving_review_count` 0–6, `enforce_admins`), «About protected branches» (PR обязателен — прямой пуш запрещён; защищённые ветки доступны в публичных репозиториях на Free), REST «Update a repository» (`allow_merge_commit/allow_squash_merge/allow_rebase_merge`), REST reviews/comments (`event: COMMENT`, `comments[{path,line,side,body}]`, ответ — `/comments/{id}/replies`). Не подтверждено документацией и проверяется на деле: имя проверки Actions = имя задачи; может ли автор оставлять ревью `COMMENT` на свой PR.
+- Тег `phase-1` на ecb7efb (аннотированный), отправлен в origin.
+- PR1 https://github.com/INextYP/exchange-hub/pull/1 открыт. Первый прогон CI: `build` ✓, `node` ✓, `acceptance` ✗ (54 теста, 53 красных — как локально; путь Testcontainers работает), `acceptance-ratchet` ✓ (1/54). Имя проверки Actions = имя задачи, `app_id` 15368 (github-actions) — подтверждено по check-runs.
+- Настройки репозитория: разрешён только merge commit (`gh repo edit`, проверено `gh repo view`). Защита `main` (REST PUT protection): обязательные `build`, `node`, `acceptance-ratchet` (strict — ветка должна быть актуальна с `main`), `enforce_admins`, PR обязателен с 0 одобрений, обязательное разрешение обсуждений (замечания ревью должны быть закрыты), force push и удаление запрещены. Проверено чтением: `branches/main` → `protected: true`, `enforcement_level: everyone`. Пробный прямой push в `main` не выполнялся — заблокирован автоматической проверкой действий агента; защита подтверждена только через API.
+- Ревью PR1 (субагент Opus, свежий контекст, комментарии в PR): 2 BLOCKER, 5 MAJOR, 8 MINOR, 3 NIT — все исправлены, сводка `docs/reviews/phase-2-pr1-review.md`. Главное: контекст эмулятора в тестах получал Spring Security с classpath приложения (исправлено, проверяется); три сценария гонялись с push-доставкой (теперь «только диспетчер»); храповик молча выключался при пустой базовой ссылке (теперь отказ). После исправлений: приёмочных 55 (добавлен S-D05-11, 429), 54 красных по делу, 1 зелёный; тестовые БД пересоздаются при каждом запуске.
+- CI после исправлений: lint контракта упал на незакавыченном `Retry-After: 5` в YAML (локальный lint после этой правки не запускал) — исправлено, правило в `CLAUDE.md`; `build` один раз упал на 429 от Maven Central (временный сбой раннера), на следующем коммите зелёный.
 
-1. Фаза 2: каркас со start.spring.io (app, emulator) + web; Flyway-схемы; тестовая инфраструктура (2 контекста, MutableClock, TEST_DB_URL/Testcontainers); `docs/scenarios.md`; красные приёмочные тесты; CI.
+## Дальше
+
+1. **СТОП 2**: PR1 https://github.com/INextYP/exchange-hub/pull/1 готов и ждёт руководителя (схема БД, контракт эмулятора, архитектурное уточнение ADR-0001 — шаг применения внешнего сообщения в `tasks`). Ревью закрыто (16 тредов с ответами, сводка `docs/reviews/phase-2-pr1-review.md`); обязательные проверки зелёные; `acceptance` красная по плану (54/55).
+2. После «да»: PR2 `feat/emulator` и далее по `docs/plan.md`.
 
 ## Инциденты
 
 - 2026-12-21 15:04 (по журналу хуков) — при переключении remote на HTTPS агент вызвал `gh auth setup-git`, который пишет в **глобальный** `~/.gitconfig` (`credential.https://github.com.helper` и `credential.https://gist.github.com.helper` = gh). Были ли эти строки там раньше — неизвестно (агент не проверил до вызова). Не откатывал сам, чтобы не сломать возможно существовавшую настройку; вынесено руководителю. В проекте добавлен локальный helper в `.git/config`, так что глобальный не нужен.
   - **Откат 2026-12-21 15:26** (с разрешения руководителя, H03: до T0 глобального файла не было): перед удалением просмотрено содержимое — файл создан в 15:04 и содержал только две секции `credential` от gh; файл удалён целиком (`rm ~/.gitconfig`). Проверка: `git config --global --list` → «unable to read config file» (файла нет); `git config --show-origin --get-all credential.https://github.com.helper` → только `file:.git/config`; `GIT_TRACE=1 git push` после коммита — helper `gh auth git-credential` вызван из локального конфига, push прошёл (см. коммит с этим текстом в origin/main).
   - Правило: глобальные настройки не трогать вообще (`CLAUDE.md`, раздел «Запреты»).
+- 2026-12-21 ~15:20 — при проверке API Testcontainers 2 и Jackson 3 агент читал jar-файлы из кеша Gradle `~/.gradle/caches` (`unzip -l`, `javap`) — это чтение за пределами папки проекта (только чтение, ничего не менял). Впредь API библиотек смотреть через Gradle-задачи проекта или документацию.
 
 ## Открытые вопросы
 

@@ -1,0 +1,7 @@
+{
+  "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
+  "green": 1,
+  "tests": [
+    "AuditAcceptanceTest.sAud2_auditLogIsAppendOnlyAtDatabaseLevel"
+  ]
+}
