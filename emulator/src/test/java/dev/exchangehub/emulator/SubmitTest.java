@@ -62,7 +62,7 @@ class SubmitTest extends EmulatorTest {
         Res r = emu.submit(key, "CONTRACT-001", "200.00");
         assertThat(r.status()).isEqualTo(409);
         assertThat(r.header("content-type")).contains("application/problem+json");
-        assertThat(r.at("/code").asString()).isNotBlank();
+        assertThat(r.at("/code").asString()).isEqualTo("OPERATION_KEY_CONFLICT");
         emu.pump();
         assertThat(emu.executionCount(key)).isEqualTo(1);
     }
@@ -110,5 +110,17 @@ class SubmitTest extends EmulatorTest {
         assertThat(emu.call("POST", "/api/v1/operations", Emulator.submitBody(key, UUID.randomUUID(), "CONTRACT-001", "1"),
                 Map.of("X-Client-Token", Emulator.CLIENT_TOKEN)).status()).as("missing attempt header").isEqualTo(400);
         assertThat(emu.count("select count(*) from operations")).isZero();
+    }
+
+    @Test
+    void conflictDoesNotRecordTheAttempt() {
+        UUID key = UUID.randomUUID();
+        emu.submit(key, "CONTRACT-001", "100.00");
+        long before = emu.count("select count(*) from operation_attempts where operation_key = ?", key);
+        UUID conflictAttempt = UUID.randomUUID();
+        assertThat(emu.submit(key, conflictAttempt, "CONTRACT-001", "200.00").status()).isEqualTo(409);
+        assertThat(emu.count("select count(*) from operation_attempts where operation_key = ?", key)).isEqualTo(before);
+        assertThat(emu.count("select count(*) from operation_attempts where attempt_id = ?", conflictAttempt)).isZero();
+        assertThat(emu.count("select submissions from operations where operation_key = ?", key)).isEqualTo(1);
     }
 }

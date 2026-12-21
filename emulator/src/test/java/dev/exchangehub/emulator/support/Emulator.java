@@ -74,6 +74,11 @@ public final class Emulator {
 
     /** Starts an emulator context; used for the shared instance and for fail-fast tests (port 0). */
     public ConfigurableApplicationContext start(int serverPort, String clientToken, String adminToken, String secret) {
+        return start(serverPort, clientToken, adminToken, secret, receiver.url());
+    }
+
+    public ConfigurableApplicationContext start(int serverPort, String clientToken, String adminToken, String secret,
+            String callbackUrl) {
         return new SpringApplicationBuilder(EmulatorApplication.class)
                 .initializers(c -> c.getBeanFactory().registerSingleton("testClock", clock))
                 .run("--spring.config.name=" + EmulatorApplication.CONFIG_NAME,
@@ -83,7 +88,7 @@ public final class Emulator {
                         "--spring.datasource.password=" + db.password(),
                         "--emulator.client-token=" + clientToken,
                         "--emulator.admin-token=" + adminToken,
-                        "--emulator.callback-url=" + receiver.url(),
+                        "--emulator.callback-url=" + callbackUrl,
                         "--emulator.hmac-secret=" + secret,
                         "--emulator.scheduler-enabled=false");
     }
@@ -157,6 +162,29 @@ public final class Emulator {
             return new Res(r.statusCode(), r.body(), json, h);
         } catch (IOException e) {
             throw new IllegalStateException("emulator call failed: " + e, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** @return true if the client gave up waiting (read timeout), as the app's HTTP client would */
+    public boolean submitTimesOut(UUID key, String reference, Duration timeout) {
+        UUID attempt = UUID.randomUUID();
+        HttpRequest req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/operations"))
+                .POST(HttpRequest.BodyPublishers.ofString(submitBody(key, attempt, reference, "1.00")))
+                .header("Content-Type", "application/json")
+                .header("X-Client-Token", CLIENT_TOKEN)
+                .header("X-Attempt-Id", attempt.toString())
+                .timeout(timeout)
+                .build();
+        try {
+            http.send(req, HttpResponse.BodyHandlers.ofString());
+            return false;
+        } catch (java.net.http.HttpTimeoutException e) {
+            return true;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);

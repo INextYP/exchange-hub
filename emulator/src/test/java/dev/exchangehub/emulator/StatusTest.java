@@ -16,6 +16,7 @@ class StatusTest extends EmulatorTest {
     void unknownKeyIs404() {
         Res r = emu.status(UUID.randomUUID());
         assertThat(r.status()).isEqualTo(404);
+        assertThat(r.at("/code").asString()).isEqualTo("OPERATION_NOT_FOUND");
         assertThat(r.header("content-type")).contains("application/problem+json");
     }
 

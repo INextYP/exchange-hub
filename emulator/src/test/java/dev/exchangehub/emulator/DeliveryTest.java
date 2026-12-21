@@ -146,4 +146,85 @@ class DeliveryTest extends EmulatorTest {
         assertThat(r.header("x-signature")).isEqualTo(Emulator.sign(r.header("x-timestamp"), r.body()));
         assertThatThrownBy(() -> Emulator.JSON.readTree(r.body())).isInstanceOf(RuntimeException.class);
     }
+
+    @Test
+    void reorderIsDecidedAtAcceptanceEvenWhenProgressWouldBeDeliveredBeforeExecution() {
+        emu.setFaults("reorderNext", 1, "executionDelayMs", 5000);
+        emu.submit(UUID.randomUUID(), "CONTRACT-001", "100.00");
+        assertThat(emu.admin("GET", "/api/v1/admin/faults", null).at("/reorderNext").asInt())
+                .as("consumed at acceptance").isZero();
+        emu.pump(); // a scheduler pass before execution: PROGRESS must be held, not delivered
+        assertThat(emu.receiver.received()).isEmpty();
+
+        emu.advanceAndPump(Duration.ofSeconds(5));
+        List<Received> got = emu.receiver.received();
+        assertThat(got).hasSize(2);
+        assertThat(body(got.get(0)).get("kind").asString()).isEqualTo("RESULT");
+        assertThat(body(got.get(1)).get("kind").asString()).isEqualTo("PROGRESS");
+
+        // the next operation is not reordered
+        emu.receiver.reset();
+        emu.submit(UUID.randomUUID(), "CONTRACT-002", "100.00");
+        emu.pump();
+        assertThat(emu.receiver.received().stream().map(r -> body(r).get("kind").asString()).toList())
+                .containsExactly("PROGRESS");
+    }
+
+    @Test
+    void heldProgressIsReleasedEvenWhenTheResultIsDropped() {
+        emu.setFaults("reorderNext", 1, "dropResultNext", 1);
+        emu.submit(UUID.randomUUID(), "CONTRACT-001", "100.00");
+        emu.pump();
+        emu.advanceAndPump(Duration.ofSeconds(1));
+        assertThat(emu.receiver.received().stream().map(r -> body(r).get("kind").asString()).toList())
+                .containsExactly("PROGRESS");
+    }
+
+    @Test
+    void timeoutAndRateLimitAnswersAreRetriedButOtherClientErrorsStop() {
+        emu.setFaults("executionDelayMs", 100_000_000);
+        emu.receiver.script(408, 429, 400);
+        emu.submit(UUID.randomUUID(), "CONTRACT-001", "100.00");
+        emu.pump();                                    // 408 → retry in 1 s
+        assertThat(emu.count("select count(*) from outbound_messages where state = 'PENDING'")).isEqualTo(1);
+        emu.advanceAndPump(Duration.ofSeconds(1));     // 429 → retry in 2 s
+        assertThat(emu.count("select count(*) from outbound_messages where state = 'PENDING'")).isEqualTo(1);
+        emu.advanceAndPump(Duration.ofSeconds(2));     // 400 → permanent
+        assertThat(emu.receiver.received()).hasSize(3);
+        assertThat(emu.count("select count(*) from outbound_messages where state = 'REJECTED'")).isEqualTo(1);
+        emu.advanceAndPump(Duration.ofHours(1));
+        assertThat(emu.receiver.received()).hasSize(3);
+    }
+
+    @Test
+    void anAttemptInFlightAtRestartIsRetriedAfterTheLease() throws Exception {
+        emu.setFaults("executionDelayMs", 600_000);
+        emu.submit(UUID.randomUUID(), "CONTRACT-001", "100.00");
+        var worker = emu.context().getBean(dev.exchangehub.emulator.delivery.DeliveryWorker.class);
+        var hold = emu.receiver.holdNext();
+        Thread t = new Thread(() -> {
+            try {
+                worker.runOnce();
+            } catch (RuntimeException crash) {
+                // the emulator "crashes" while the call is in flight
+            }
+        });
+        t.start();
+        assertThat(hold.awaitArrival()).isTrue();
+        assertThat(worker.runOnce()).as("claimed: nobody else delivers it meanwhile").isZero();
+
+        emu.restart();                // the process dies with the HTTP call in flight
+        hold.release();
+        t.join();
+        assertThat(emu.receiver.received()).hasSize(1);
+        assertThat(emu.count("select count(*) from outbound_messages where state = 'PENDING'")).isEqualTo(1);
+
+        emu.pump();                   // lease not expired yet
+        assertThat(emu.receiver.received()).hasSize(1);
+        emu.advanceAndPump(Duration.ofSeconds(30));
+        List<Received> got = emu.receiver.received();
+        assertThat(got).hasSize(2);
+        assertThat(body(got.get(0)).get("messageId").asString()).isEqualTo(body(got.get(1)).get("messageId").asString());
+        assertThat(emu.count("select count(*) from outbound_messages where state = 'DELIVERED'")).isEqualTo(1);
+    }
 }

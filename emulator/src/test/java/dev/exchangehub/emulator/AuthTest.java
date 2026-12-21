@@ -44,10 +44,44 @@ class AuthTest extends EmulatorTest {
     }
 
     @Test
-    void refusesToStartWithEmptyTokensOrShortSecret() {
-        assertThatThrownBy(() -> emu.start(0, "", Emulator.ADMIN_TOKEN, Emulator.SECRET).close()).isInstanceOf(Exception.class);
-        assertThatThrownBy(() -> emu.start(0, Emulator.CLIENT_TOKEN, "", Emulator.SECRET).close()).isInstanceOf(Exception.class);
-        assertThatThrownBy(() -> emu.start(0, Emulator.CLIENT_TOKEN, Emulator.ADMIN_TOKEN, "too-short-secret").close())
-                .isInstanceOf(Exception.class);
+    void tokenCheckCannotBeBypassedWithPathParametersOrEncoding() {
+        UUID key = UUID.randomUUID();
+        Map<String, String> none = Map.of();
+        assertProblem(emu.call("GET", "/api/v1/admin;x/faults", null, none), "INVALID_ADMIN_TOKEN");
+        assertProblem(emu.call("PUT", "/api/v1/%61dmin/faults", "{}", none), "INVALID_ADMIN_TOKEN");
+        assertProblem(emu.call("GET", "/api/v1/admin/faults;jsessionid=1", null, none), "INVALID_ADMIN_TOKEN");
+        assertProblem(emu.call("POST", "/api/v1/operations;x", Emulator.submitBody(key, "CONTRACT-001", "1"), none),
+                "INVALID_CLIENT_TOKEN");
+        assertProblem(emu.call("GET", "/api/v1/%6Fperations/" + key, null, none), "INVALID_CLIENT_TOKEN");
+        assertProblem(emu.call("GET", "/api/v1/unknown", null, none), "INVALID_CLIENT_TOKEN"); // default deny
+        assertThat(emu.count("select count(*) from operations")).isZero();
+    }
+
+    @Test
+    void normalizedPathsStillWorkWithTheRightToken() {
+        assertThat(emu.call("GET", "/api/v1/admin;x/faults", null, Map.of("X-Admin-Token", Emulator.ADMIN_TOKEN)).status())
+                .isEqualTo(200);
+        assertThat(emu.call("GET", "/actuator/health", null, Map.of()).status()).as("health needs no token").isEqualTo(200);
+    }
+
+    private void assertRefusesToStart(String client, String admin, String secret, String callback, String cause) {
+        assertThatThrownBy(() -> emu.start(0, client, admin, secret, callback).close())
+                .rootCause()
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(cause);
+    }
+
+    @Test
+    void refusesToStartOnUnsafeConfiguration() {
+        String cb = emu.receiver.url();
+        assertRefusesToStart("", Emulator.ADMIN_TOKEN, Emulator.SECRET, cb, "EMULATOR_CLIENT_TOKEN");
+        assertRefusesToStart(Emulator.CLIENT_TOKEN, "", Emulator.SECRET, cb, "EMULATOR_ADMIN_TOKEN");
+        assertRefusesToStart(Emulator.CLIENT_TOKEN, Emulator.ADMIN_TOKEN, "too-short-secret", cb, "INBOUND_HMAC_SECRET");
+        assertRefusesToStart(Emulator.CLIENT_TOKEN, Emulator.ADMIN_TOKEN, Emulator.SECRET, "", "EMULATOR_CALLBACK_URL");
+        assertRefusesToStart("Change-Me", Emulator.ADMIN_TOKEN, Emulator.SECRET, cb, "placeholder");
+        assertRefusesToStart(Emulator.CLIENT_TOKEN, "my-changeme-token", Emulator.SECRET, cb, "placeholder");
+        assertRefusesToStart(Emulator.CLIENT_TOKEN, Emulator.ADMIN_TOKEN, "change-me-change-me-change-me-change-me", cb,
+                "placeholder");
+        assertRefusesToStart("same-token-for-both-apis", "same-token-for-both-apis", Emulator.SECRET, cb, "must differ");
     }
 }

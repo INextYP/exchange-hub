@@ -98,4 +98,49 @@ class ExecutionTest extends EmulatorTest {
             throw new IllegalStateException(e);
         }
     }
+
+    @Test
+    void repeatedExecutionKeepsTheOriginalExecutedAt() {
+        UUID key = UUID.randomUUID();
+        emu.submit(key, "CONTRACT-001", "100.00");
+        emu.pump();
+        String executedAt = emu.admin("GET", "/api/v1/admin/operations/" + key + "/executions", null).at("/executedAt").asString();
+
+        emu.clock.advance(Duration.ofMinutes(10));
+        emu.setFaults("loseResponseNext", 1, "loseResponseDelayMs", 10);
+        emu.submit(key, "CONTRACT-001", "100.00"); // duplicate with the lost-response fault: executeNow on an executed operation
+        assertThat(emu.status(key).at("/executedAt").asString()).isEqualTo(executedAt);
+
+        emu.admin("DELETE", "/api/v1/admin/operations/" + key, null);
+        emu.submit(key, "CONTRACT-001", "100.00"); // forgotten and re-submitted
+        emu.advanceAndPump(Duration.ofMinutes(1));
+        assertThat(emu.status(key).at("/executedAt").asString()).isEqualTo(executedAt);
+        assertThat(emu.admin("GET", "/api/v1/admin/operations/" + key + "/executions", null).at("/executedAt").asString())
+                .isEqualTo(executedAt);
+        assertThat(emu.executionCount(key)).isEqualTo(1);
+    }
+
+    @Test
+    void lostResponsePathRacingTheWorkerStillExecutesOnce() throws Exception {
+        var worker = emu.context().getBean(ExecutionWorker.class);
+        for (int round = 0; round < 5; round++) {
+            emu.setFaults("loseResponseNext", 1, "loseResponseDelayMs", 20);
+            UUID key = UUID.randomUUID();
+            var pool = Executors.newFixedThreadPool(2);
+            var submit = pool.submit(() -> emu.submit(key, "CONTRACT-001", "100.00"));
+            var runner = pool.submit(() -> {
+                for (int i = 0; i < 20; i++) {
+                    worker.runOnce();
+                }
+            });
+            submit.get();
+            runner.get();
+            pool.shutdown();
+            assertThat(emu.executionCount(key)).as("round %d", round).isEqualTo(1);
+            assertThat(emu.count("select count(*) from outbound_messages where operation_key = ? and sequence = 2", key))
+                    .isEqualTo(1);
+            assertThat(emu.status(key).at("/executedAt").asString()).isEqualTo(
+                    emu.admin("GET", "/api/v1/admin/operations/" + key + "/executions", null).at("/executedAt").asString());
+        }
+    }
 }

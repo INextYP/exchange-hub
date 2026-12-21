@@ -62,7 +62,7 @@ class AdminTest extends EmulatorTest {
     }
 
     @Test
-    void seedCreatesOperationsWithoutDeliveries() {
+    void seedDoesNotDeliverCompletedOnesAndQueuesReceivedOnesForExecution() {
         UUID done = UUID.randomUUID();
         UUID open = UUID.randomUUID();
         String body = """
@@ -75,11 +75,13 @@ class AdminTest extends EmulatorTest {
         assertThat(r.status()).as("%s", r).isEqualTo(201);
         assertThat(r.at("/created").asInt()).isEqualTo(2);
         emu.pump();
-        assertThat(emu.receiver.received()).isEmpty();
+        // the completed one is never delivered; the RECEIVED one is executed and its RESULT delivered (PROGRESS is seeded as delivered)
+        assertThat(emu.receiver.received()).hasSize(1);
+        assertThat(emu.receiver.received().getFirst().body()).contains("\"kind\":\"RESULT\"").contains(open.toString());
         assertThat(emu.status(done).at("/status").asString()).isEqualTo("COMPLETED");
         assertThat(emu.status(done).at("/executionCount").asInt()).isEqualTo(1);
         assertThat(emu.status(done).at("/latestResult/resultCode").asString()).isEqualTo("CERT-000001");
-        assertThat(emu.status(open).at("/status").asString()).isEqualTo("RECEIVED");
-        assertThat(emu.executionCount(open)).isZero();
+        assertThat(emu.status(open).at("/status").asString()).isEqualTo("COMPLETED");
+        assertThat(emu.executionCount(open)).isEqualTo(1);
     }
 }

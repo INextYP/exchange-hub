@@ -24,6 +24,27 @@ public final class CallbackReceiver {
     private final List<Received> received = new CopyOnWriteArrayList<>();
     private final Deque<Integer> script = new ArrayDeque<>();
     private volatile int defaultStatus = 200;
+    private volatile Hold nextHold;
+
+    /** Blocks the next request inside the receiver until {@link Hold#release()} (a delivery "in flight"). */
+    public final class Hold {
+        private final java.util.concurrent.CountDownLatch arrived = new java.util.concurrent.CountDownLatch(1);
+        private final java.util.concurrent.CountDownLatch released = new java.util.concurrent.CountDownLatch(1);
+
+        public boolean awaitArrival() throws InterruptedException {
+            return arrived.await(20, java.util.concurrent.TimeUnit.SECONDS);
+        }
+
+        public void release() {
+            released.countDown();
+        }
+    }
+
+    public Hold holdNext() {
+        Hold h = new Hold();
+        nextHold = h;
+        return h;
+    }
 
     public CallbackReceiver() {
         try {
@@ -36,6 +57,16 @@ public final class CallbackReceiver {
             Map<String, String> h = new java.util.LinkedHashMap<>();
             ex.getRequestHeaders().forEach((k, v) -> h.put(k.toLowerCase(), String.join(",", v)));
             received.add(new Received(new String(body, StandardCharsets.UTF_8), h));
+            Hold hold = nextHold;
+            nextHold = null;
+            if (hold != null) {
+                hold.arrived.countDown();
+                try {
+                    hold.released.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             int status;
             synchronized (script) {
                 status = script.isEmpty() ? defaultStatus : script.poll();
@@ -69,5 +100,6 @@ public final class CallbackReceiver {
             script.clear();
         }
         defaultStatus = 200;
+        nextHold = null;
     }
 }
