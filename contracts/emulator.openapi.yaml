@@ -197,6 +197,7 @@ paths:
       tags: [admin]
       operationId: getExecutionCount
       summary: Independent execution counter for an operation (D08)
+      description: 'Counts come from the emulator tables, not from the caller. Unknown or forgotten key: 200 with executionCount and submissions from what is still recorded (0 if nothing) - never 404, so a test can assert that a rejected request stored nothing.'
       security: [{ adminToken: [] }]
       parameters:
         - $ref: '#/components/parameters/OperationKeyPath'
