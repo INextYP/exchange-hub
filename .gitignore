@@ -25,3 +25,4 @@ dist/
 playwright-report/
 test-results/
 perf/results/tmp/
+.playwright/

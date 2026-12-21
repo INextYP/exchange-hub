@@ -1,0 +1,9 @@
+extends:
+  - recommended
+rules:
+  operation-4xx-response: off
+  info-license: off
+  no-server-example.com: off
+  security-defined: off
+  operation-summary: off
+  tag-description: off

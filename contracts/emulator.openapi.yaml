@@ -1,0 +1,369 @@
+openapi: 3.1.0
+info:
+  title: External System Emulator API
+  version: 1.0.0
+  description: |
+    Contract of the external execution service, implemented by the standalone `emulator` application.
+
+    Key guarantees:
+    * An operation is identified by a stable `operationKey`; it is executed **at most once** per key.
+      Re-submission with the same key returns `200` with `duplicate: true` and never executes again (D03).
+    * Every submission / status request carries a fresh `attemptId` for tracing (D04).
+    * Results are pushed to the caller's `callbackUrl` as signed messages with a per-operation monotonically
+      increasing `sequence` (see `ResultMessage` and webhook `operationResult`).
+    * The number of executions per `operationKey` is exposed by the emulator itself (`/api/v1/admin/...`),
+      independently of the main application (D08).
+
+    Result webhook signature: `X-Signature: sha256=<hex(HMAC-SHA256(secret, X-Timestamp + "." + rawBody))>`,
+    `X-Timestamp` = unix epoch seconds. The receiver rejects timestamps outside a ±300 s window.
+servers:
+  - url: http://localhost:8081
+tags:
+  - name: operations
+  - name: admin
+    description: Fault injection and independent verification (demo / tests only). Requires `X-Admin-Token`.
+paths:
+  /api/v1/operations:
+    post:
+      tags: [operations]
+      operationId: submitOperation
+      summary: Submit an operation for execution
+      parameters:
+        - $ref: '#/components/parameters/AttemptIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitOperationRequest' }
+      responses:
+        '202':
+          description: Accepted for the first time; will be executed asynchronously.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubmitOperationResponse' }
+        '200':
+          description: Operation with this `operationKey` already exists (same payload). Not executed again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubmitOperationResponse' }
+        '400':
+          description: Malformed request (permanent).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Same `operationKey` already used with a different payload (permanent).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: Content rejected (permanent), `code = CONTENT_REJECTED`. Nothing stored, nothing executed.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: Too many requests (transient).
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 0 }
+              description: Seconds to wait.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: Service unavailable (transient).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/operations/{operationKey}:
+    get:
+      tags: [operations]
+      operationId: getOperationStatus
+      summary: Status of an operation by its stable key (used before re-sending after an unknown outcome)
+      parameters:
+        - $ref: '#/components/parameters/OperationKeyPath'
+        - $ref: '#/components/parameters/AttemptIdHeader'
+      responses:
+        '200':
+          description: Operation known.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationStatus' }
+        '404':
+          description: Operation unknown — safe to submit.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: Service unavailable (transient).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/operations/status-batch:
+    post:
+      tags: [operations]
+      operationId: getOperationStatusBatch
+      summary: Statuses for up to 1000 operation keys (reconciliation)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operationKeys]
+              properties:
+                operationKeys:
+                  type: array
+                  maxItems: 1000
+                  items: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Known operations; unknown keys are listed in `unknown`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operations, unknown]
+                properties:
+                  operations:
+                    type: array
+                    items: { $ref: '#/components/schemas/OperationStatus' }
+                  unknown:
+                    type: array
+                    items: { type: string, format: uuid }
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/admin/faults:
+    get:
+      tags: [admin]
+      operationId: getFaults
+      security: [{ adminToken: [] }]
+      responses:
+        '200':
+          description: Current fault configuration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultConfig' }
+    put:
+      tags: [admin]
+      operationId: setFaults
+      security: [{ adminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FaultConfig' }
+      responses:
+        '200':
+          description: Applied configuration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultConfig' }
+  /api/v1/admin/faults/reset:
+    post:
+      tags: [admin]
+      operationId: resetFaults
+      security: [{ adminToken: [] }]
+      responses:
+        '200':
+          description: All faults disabled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultConfig' }
+  /api/v1/admin/operations/{operationKey}/executions:
+    get:
+      tags: [admin]
+      operationId: getExecutionCount
+      summary: Independent execution counter for an operation (D08)
+      security: [{ adminToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OperationKeyPath'
+      responses:
+        '200':
+          description: Execution facts as recorded by the emulator.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionCount' }
+  /api/v1/admin/stats:
+    get:
+      tags: [admin]
+      operationId: getEmulatorStats
+      summary: Aggregate counters (used by load tests to verify zero double executions)
+      security: [{ adminToken: [] }]
+      responses:
+        '200':
+          description: Totals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operations, executions, operationsExecutedMoreThanOnce, submissions, duplicateSubmissions]
+                properties:
+                  operations: { type: integer, format: int64 }
+                  executions: { type: integer, format: int64 }
+                  operationsExecutedMoreThanOnce: { type: integer, format: int64 }
+                  submissions: { type: integer, format: int64 }
+                  duplicateSubmissions: { type: integer, format: int64 }
+  /api/v1/admin/inject/garbage:
+    post:
+      tags: [admin]
+      operationId: injectGarbage
+      summary: Immediately deliver one unparseable message to the configured callback
+      security: [{ adminToken: [] }]
+      responses:
+        '202':
+          description: Scheduled for delivery.
+
+webhooks:
+  operationResult:
+    post:
+      operationId: deliverOperationResult
+      summary: Result / progress message pushed by the emulator to the caller's `callbackUrl`
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          schema: { type: string, pattern: '^sha256=[0-9a-f]{64}$' }
+        - name: X-Timestamp
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[0-9]+$' }
+        - name: X-Message-Id
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResultMessage' }
+      responses:
+        '200':
+          description: Received (applied, ignored or quarantined). Emulator stops redelivering.
+        '401':
+          description: Signature rejected. Emulator stops redelivering this message (logged).
+        '5XX':
+          description: Receiver failure. Emulator redelivers with backoff.
+
+components:
+  securitySchemes:
+    adminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+  parameters:
+    AttemptIdHeader:
+      name: X-Attempt-Id
+      in: header
+      required: true
+      description: Fresh UUID per submission / status request (tracing, D04).
+      schema: { type: string, format: uuid }
+    OperationKeyPath:
+      name: operationKey
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    OperationType:
+      type: string
+      enum: [ISSUE_CERTIFICATE, UPDATE_ADDRESS, CLOSE_CONTRACT]
+    OperationPayload:
+      type: object
+      required: [reference]
+      additionalProperties: false
+      properties:
+        reference: { type: string, pattern: '^[A-Za-z0-9-]{3,64}$' }
+        amount: { type: [string, 'null'], pattern: '^[0-9]{1,8}(\.[0-9]{1,2})?$', description: Decimal as string }
+        comment: { type: [string, 'null'], maxLength: 500 }
+    SubmitOperationRequest:
+      type: object
+      required: [operationKey, attemptId, operationType, payload, callbackUrl]
+      properties:
+        operationKey: { type: string, format: uuid, description: Stable business operation key (D03) }
+        attemptId: { type: string, format: uuid, description: Must equal X-Attempt-Id }
+        operationType: { $ref: '#/components/schemas/OperationType' }
+        payload: { $ref: '#/components/schemas/OperationPayload' }
+        callbackUrl: { type: string, format: uri }
+    SubmitOperationResponse:
+      type: object
+      required: [operationKey, attemptId, status, duplicate, receivedAt]
+      properties:
+        operationKey: { type: string, format: uuid }
+        attemptId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/OperationState' }
+        duplicate: { type: boolean, description: true if the key was already known; not executed again }
+        receivedAt: { type: string, format: date-time }
+    OperationState:
+      type: string
+      enum: [RECEIVED, COMPLETED, FAILED]
+      description: RECEIVED = accepted, not yet executed; COMPLETED / FAILED = executed with that outcome.
+    OperationStatus:
+      type: object
+      required: [operationKey, status, executionCount, receivedAt, attemptIds]
+      properties:
+        operationKey: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/OperationState' }
+        executionCount: { type: integer, minimum: 0, description: 0 or 1 by contract; >1 would be a defect }
+        receivedAt: { type: string, format: date-time }
+        executedAt: { type: [string, 'null'], format: date-time }
+        attemptIds:
+          type: array
+          description: All attemptIds seen for this key (submissions and status requests), in arrival order.
+          items: { type: string, format: uuid }
+        latestResult:
+          oneOf:
+            - $ref: '#/components/schemas/ResultMessage'
+            - type: 'null'
+    ResultMessage:
+      type: object
+      required: [messageId, operationKey, sequence, kind, producedAt]
+      properties:
+        messageId: { type: string, format: uuid, description: Unique per message; redelivery reuses it }
+        operationKey: { type: string, format: uuid }
+        sequence: { type: integer, minimum: 1, description: Monotonic per operation (D04) }
+        kind:
+          type: string
+          enum: [PROGRESS, RESULT]
+        outcome:
+          type: [string, 'null']
+          enum: [SUCCEEDED, FAILED, null]
+          description: Required when kind = RESULT.
+        resultCode: { type: [string, 'null'], description: e.g. CERT-000123 or AMOUNT_LIMIT_EXCEEDED }
+        message: { type: [string, 'null'] }
+        producedAt: { type: string, format: date-time }
+    FaultConfig:
+      type: object
+      description: |
+        Fault injection switches. Counters (`*Next`) apply to the next N matching events and then auto-disable.
+      properties:
+        unavailable: { type: boolean, default: false, description: All operation endpoints answer 503 }
+        loseResponseNext: { type: integer, minimum: 0, default: 0, description: "Store and execute, then delay the HTTP response beyond the client timeout" }
+        loseResponseDelayMs: { type: integer, minimum: 0, default: 10000 }
+        rejectContentNext: { type: integer, minimum: 0, default: 0, description: Answer 422 CONTENT_REJECTED }
+        duplicateDeliveryNext: { type: integer, minimum: 0, default: 0, description: Deliver the next result message twice (same messageId) }
+        resultDelayMs: { type: integer, minimum: 0, default: 0, description: Extra delay before result delivery (emulator Clock) }
+        reorderNext: { type: integer, minimum: 0, default: 0, description: Deliver RESULT before PROGRESS for the next N operations }
+        rateLimitNext: { type: integer, minimum: 0, default: 0, description: Answer 429 with Retry-After }
+        executionDelayMs: { type: integer, minimum: 0, default: 1000 }
+    ExecutionCount:
+      type: object
+      required: [operationKey, executionCount, submissions]
+      properties:
+        operationKey: { type: string, format: uuid }
+        executionCount: { type: integer, minimum: 0 }
+        submissions: { type: integer, minimum: 0, description: How many submit requests arrived for this key }
+        executedAt: { type: [string, 'null'], format: date-time }
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string }

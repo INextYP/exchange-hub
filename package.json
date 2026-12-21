@@ -1,0 +1,15 @@
+{
+  "name": "exchange-hub-tools",
+  "private": true,
+  "description": "Repository-level tooling: contract lint, agent-log tests. The web app lives in web/.",
+  "type": "module",
+  "scripts": {
+    "lint:contracts": "redocly lint contracts/app.openapi.yaml contracts/emulator.openapi.yaml",
+    "test:agent-log": "node --test \"tools/agent-log/test/*.test.mjs\"",
+    "agent-log:registry": "node tools/agent-log/registry.mjs",
+    "agent-log:export": "node tools/agent-log/export.mjs"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.97.0"
+  }
+}
