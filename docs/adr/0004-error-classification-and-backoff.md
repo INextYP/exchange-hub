@@ -3,15 +3,17 @@
 Статус: принято, 2026-12-21 (реализует D05).
 
 ## Решение
-- `ErrorClassifier` (чистая функция, модуль `dispatch`) по результату HTTP-вызова возвращает `ACCEPTED | DUPLICATE_ACCEPTED | TRANSIENT | OUTCOME_UNKNOWN | PERMANENT`:
-  - нет соединения (connect refused/timeout, DNS) → `TRANSIENT` (запрос точно не дошёл);
-  - таймаут чтения, обрыв после отправки тела → `OUTCOME_UNKNOWN`;
-  - `500/502/503/504`, `429`, `408` → `TRANSIENT`;
-  - `400`, `409`, `422`, прочие `4xx` → `PERMANENT`;
-  - `2xx` → `ACCEPTED`/`DUPLICATE_ACCEPTED`.
+- Два классификатора (чистые функции, модуль `dispatch`), потому что одинаковый HTTP-код значит разное для отправки и для запроса статуса (например, `404`):
+  - `SubmitOutcomeClassifier` → `ACCEPTED | DUPLICATE_ACCEPTED | TRANSIENT | OUTCOME_UNKNOWN | PERMANENT`:
+    - нет соединения (connect refused/timeout, DNS), `503`, `429` → `TRANSIENT` (запрос точно не обработан: эмулятор отвечает `503`/`429` до сохранения);
+    - таймаут чтения, обрыв после отправки тела, `500`, `502`, `504`, `408` → `OUTCOME_UNKNOWN` (запрос мог быть обработан — D05 «таймаут = исход неизвестен»);
+    - `400`, `409`, `422`, прочие `4xx` → `PERMANENT`;
+    - `202` → `ACCEPTED`, `200 duplicate` → `DUPLICATE_ACCEPTED`.
+  - `StatusOutcomeClassifier` → `RESULT_FOUND | FOUND | NOT_FOUND | TRANSIENT | STATUS_ERROR`: `200` с результатом / `200` без / `404` / нет соединения, таймаут, `5xx`, `429` / прочие `4xx`.
+  - Переходы по классам — `docs/spec.md` §7.1.
 - `BackoffPolicy`: `delay(n) = min(cap, base · 2^(n−1)) · (0.5 + 0.5·r)`, `r` ∈ [0,1) из внедряемого `RandomSource`; `base` = 2 с, `cap` = 5 мин (настраиваются). Для `429` — `max(delay, Retry-After)`.
 - `attentionAfter` = 15 мин от первой попытки → флаг `attentionRequired` (один раз, с записью аудита). Повторы не прекращаются.
-- После `OUTCOME_UNKNOWN` и после истёкшей аренды следующая попытка — `STATUS_CHECK`: `404` → можно отправлять (T5), `200` → `ACCEPTED`/результат (T6).
+- После `OUTCOME_UNKNOWN` и после истёкшей аренды (задание сначала явно переводится в `OUTCOME_UNKNOWN`, T4 `LEASE_EXPIRED`) следующая попытка — `STATUS_CHECK`: `404` → можно отправлять (T5), `200` → `ACCEPTED` (T6) или результат (T8/T9), ошибка → T16.
 - Таймауты HTTP-клиента: connect 2 с, read 5 с (настраиваются; в тестах меньше).
 
 ## Почему

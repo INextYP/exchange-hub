@@ -3,7 +3,7 @@
 Статус: принято, 2026-12-21.
 
 ## Решение
-- Spring Security, вход `POST /api/auth/login` (JSON), серверная HTTP-сессия (cookie `SESSION`/`JSESSIONID`, `HttpOnly`, `SameSite=Lax`).
+- Spring Security, вход `POST /api/auth/login` (JSON), серверная HTTP-сессия (cookie `JSESSIONID`, `HttpOnly`, `SameSite=Lax`).
 - CSRF: `CookieCsrfTokenRepository.withHttpOnlyFalse()` — SPA читает `XSRF-TOKEN` и шлёт `X-XSRF-TOKEN` на изменяющих запросах.
 - `/api/inbound/results` — без сессии и CSRF, защищён HMAC-подписью (ADR-0006).
 - Пароли — BCrypt; демо-пользователи создаются сидом, пароли в README (демо-окружение).

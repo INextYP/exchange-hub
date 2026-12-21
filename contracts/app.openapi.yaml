@@ -135,6 +135,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TaskPage' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
   /api/tasks/similar:
     post:
       tags: [tasks]
@@ -167,7 +169,33 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TaskView' }
+        '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /api/tasks/{taskId}/acknowledge:
+    post:
+      tags: [tasks]
+      operationId: acknowledgeRejection
+      x-roles: [INITIATOR]
+      summary: Initiator acknowledges a rejection (T18) — removes "action required". Own tasks only.
+      parameters: [{ $ref: '#/components/parameters/TaskId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion]
+              properties:
+                expectedVersion: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Acknowledged.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskView' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
 
   /api/operator/queue:
     get:
@@ -227,7 +255,7 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409':
-          description: "`STALE_VERSION` or `INVALID_TRANSITION` (task is final)."
+          description: "`STALE_VERSION`, `INVALID_TRANSITION` (task is final) or `ATTEMPT_IN_FLIGHT` (an attempt is running right now)."
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -263,7 +291,11 @@ paths:
       tags: [operator]
       operationId: resolveDiscrepancy
       x-roles: [OPERATOR]
-      summary: Resolve a manual-close discrepancy (T14 ACCEPT_EXTERNAL_RESULT, T15 KEEP_CLOSED)
+      summary: Resolve a discrepancy
+      description: |
+        * `ACCEPT_EXTERNAL_RESULT` (T14) — CLOSED_MANUALLY with a received result → COMPLETED / REJECTED.
+        * `KEEP_CLOSED` (T15) — CLOSED_MANUALLY, only when the received result is FAILED; for SUCCEEDED → 422 `KEEP_CLOSED_NOT_ALLOWED` (D06: state must reflect confirmed execution).
+        * `ACKNOWLEDGE` (T19) — COMPLETED / REJECTED with the discrepancy flag; state unchanged, flag cleared.
       parameters: [{ $ref: '#/components/parameters/TaskId' }]
       requestBody:
         required: true
@@ -274,7 +306,7 @@ paths:
               required: [expectedVersion, resolution, comment]
               properties:
                 expectedVersion: { type: integer, format: int64 }
-                resolution: { type: string, enum: [ACCEPT_EXTERNAL_RESULT, KEEP_CLOSED] }
+                resolution: { type: string, enum: [ACCEPT_EXTERNAL_RESULT, KEEP_CLOSED, ACKNOWLEDGE] }
                 comment: { type: string, minLength: 5, maxLength: 500 }
       responses:
         '200':
@@ -283,8 +315,35 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TaskDetails' }
         '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /api/operator/tasks/{taskId}/acknowledge-rejection:
+    post:
+      tags: [operator]
+      operationId: acknowledgeRejectionByOperator
+      x-roles: [OPERATOR]
+      summary: Operator marks a rejection as reviewed (T20) — removes it from the problem queue
+      parameters: [{ $ref: '#/components/parameters/TaskId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, comment]
+              properties:
+                expectedVersion: { type: integer, format: int64 }
+                comment: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '200':
+          description: Acknowledged.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskDetails' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
 
   /api/operator/quarantine:
     get:
@@ -302,13 +361,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/QuarantinePage' }
         '403': { $ref: '#/components/responses/Problem' }
-  /api/operator/quarantine/{messageId}/resolve:
+  /api/operator/quarantine/{quarantineId}/resolve:
     post:
       tags: [quarantine]
       operationId: resolveQuarantine
       x-roles: [OPERATOR]
       parameters:
-        - { name: messageId, in: path, required: true, schema: { type: string, format: uuid }, description: Internal inbound message id }
+        - { name: quarantineId, in: path, required: true, schema: { type: string, format: uuid }, description: Internal inbound message id (not the external messageId) }
       requestBody:
         required: true
         content:
@@ -335,7 +394,7 @@ paths:
       x-roles: [OPERATOR]
       responses:
         '201':
-          description: Reconciliation completed synchronously (bounded to 1000 tasks).
+          description: Reconciliation completed synchronously (scope per spec §8, batches of 500, at most 10000 tasks).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReconciliationRun' }
@@ -356,6 +415,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReconciliationRun' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
   /api/reconciliation/items/{itemId}/actions:
     post:
@@ -370,18 +431,25 @@ paths:
           application/json:
             schema:
               type: object
-              required: [action]
+              required: [action, expectedVersion]
               properties:
                 action: { $ref: '#/components/schemas/ReconciliationAction' }
+                expectedVersion: { type: integer, format: int64, description: Task version shown in the reconciliation row }
                 comment: { type: string, maxLength: 500 }
       responses:
         '200':
-          description: Action applied through the task state machine.
+          description: Action applied through the task state machine (external status re-queried first).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReconciliationItem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: "`RECONCILIATION_STALE` (task or external state changed), `STALE_VERSION`, `INVALID_TRANSITION`, `ALREADY_RESOLVED`."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
 
   /api/reports/completion:
     get:
@@ -426,6 +494,7 @@ paths:
       operationId: getDemoFaults
       x-roles: [OPERATOR]
       summary: Proxy to emulator fault configuration (token stays on the server)
+      description: All /api/demo endpoints answer 404 `DEMO_DISABLED` unless `DEMO_ENABLED=true`. Every change is audited.
       responses:
         '200':
           description: Current emulator faults.
@@ -462,6 +531,21 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DemoFaults' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/demo/tasks/{taskId}/forget:
+    post:
+      tags: [demo]
+      operationId: forgetDemoOperation
+      x-roles: [OPERATOR]
+      summary: Make the emulator "forget" this task's operation (demonstrates T17 / MISSING_EXTERNALLY)
+      parameters: [{ $ref: '#/components/parameters/TaskId' }]
+      responses:
+        '204': { description: Forgotten }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/demo/inject-garbage:
     post:
       tags: [demo]
@@ -492,6 +576,9 @@ paths:
                   executionCount: { type: integer }
                   submissions: { type: integer }
                   executedAt: { type: [string, 'null'], format: date-time }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
 
   /api/inbound/results:
     post:
@@ -500,8 +587,9 @@ paths:
       security: [{ hmac: [] }]
       summary: Signed result/progress webhook from the external system (no session, no CSRF)
       description: |
-        Raw body is stored before parsing. Signature `X-Signature: sha256=hex(HMAC-SHA256(secret, X-Timestamp + "." + body))`.
-        Body schema: `ResultMessage` in contracts/emulator.openapi.yaml.
+        Raw body (any Content-Type, max 64 KB) is stored before parsing. Signature
+        `X-Signature: sha256=hex(HMAC-SHA256(secret, X-Timestamp + "." + body))`, window ±300 s.
+        Body schema: `ResultMessage` in contracts/emulator.openapi.yaml. Processing order: spec §7.5.
       parameters:
         - { name: X-Signature, in: header, required: true, schema: { type: string } }
         - { name: X-Timestamp, in: header, required: true, schema: { type: string } }
@@ -519,15 +607,22 @@ paths:
                 type: object
                 required: [status]
                 properties:
-                  status: { $ref: '#/components/schemas/InboundDecision' }
-        '401': { $ref: '#/components/responses/Problem' }
+                  status:
+                    type: string
+                    enum: [APPLIED, DUPLICATE, STALE, IGNORED_FINAL, RECORDED_DISCREPANCY, QUARANTINED]
+        '401':
+          description: Invalid signature or timestamp (`INVALID_SIGNATURE`); the raw message is kept in quarantine.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
 
 components:
   securitySchemes:
     session:
       type: apiKey
       in: cookie
-      name: SESSION
+      name: JSESSIONID
     hmac:
       type: apiKey
       in: header
@@ -556,8 +651,10 @@ components:
         code:
           type: string
           description: |
-            Machine-readable code: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED, NOT_FOUND, FORBIDDEN, UNAUTHENTICATED,
-            STALE_VERSION, INVALID_TRANSITION, EXTERNAL_UNAVAILABLE, INVALID_SIGNATURE, ALREADY_RESOLVED.
+            Machine-readable code. 400: MALFORMED_REQUEST. 401: UNAUTHENTICATED, BAD_CREDENTIALS, INVALID_SIGNATURE.
+            403: FORBIDDEN. 404: NOT_FOUND, DEMO_DISABLED. 409: STALE_VERSION, INVALID_TRANSITION, ATTEMPT_IN_FLIGHT,
+            RECONCILIATION_STALE, ALREADY_RESOLVED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
+            KEEP_CLOSED_NOT_ALLOWED. 503: EXTERNAL_UNAVAILABLE.
         errors:
           type: array
           items:
@@ -603,7 +700,11 @@ components:
       properties:
         operationType: { $ref: '#/components/schemas/OperationType' }
         reference: { type: string, pattern: '^[A-Za-z0-9-]{3,64}$' }
-        amount: { type: [string, 'null'], pattern: '^[0-9]{1,8}(\.[0-9]{1,2})?$' }
+        amount:
+          type: [string, 'null']
+          pattern: '^[0-9]{1,8}(\.[0-9]{1,2})?$'
+          x-maximum: '10000000'
+          description: Decimal as string, 0..10000000 (maximum enforced by server validation → 422 VALIDATION_FAILED).
         comment: { type: [string, 'null'], maxLength: 500 }
     SimilarTaskHint:
       type: object
@@ -635,6 +736,8 @@ components:
         userStatus: { $ref: '#/components/schemas/UserStatus' }
         attentionRequired: { type: boolean }
         discrepancy: { type: boolean }
+        rejectionAcknowledgedByInitiator: { type: boolean }
+        rejectionAcknowledgedByOperator: { type: boolean }
         resultCode: { type: [string, 'null'] }
         resultMessage: { type: [string, 'null'] }
         completedAt: { type: [string, 'null'], format: date-time }
@@ -672,7 +775,7 @@ components:
         httpStatus: { type: [integer, 'null'] }
         outcome:
           type: string
-          enum: [IN_FLIGHT, ACCEPTED, DUPLICATE_ACCEPTED, TRANSIENT_ERROR, OUTCOME_UNKNOWN, PERMANENT_ERROR, FOUND, NOT_FOUND, DISCARDED_TASK_FINAL, LEASE_EXPIRED]
+          enum: [IN_FLIGHT, ACCEPTED, DUPLICATE_ACCEPTED, TRANSIENT_ERROR, OUTCOME_UNKNOWN, PERMANENT_ERROR, FOUND, RESULT_FOUND, NOT_FOUND, STATUS_ERROR, DISCARDED_TASK_FINAL, LEASE_EXPIRED, LEASE_LOST]
         errorClass: { type: [string, 'null'] }
         errorDetail: { type: [string, 'null'] }
         nextAttemptAt: { type: [string, 'null'], format: date-time }
@@ -727,22 +830,27 @@ components:
         nextAttemptAt: { type: [string, 'null'], format: date-time }
         firstAttemptAt: { type: [string, 'null'], format: date-time }
         closeReason: { type: [string, 'null'] }
+        externalVerdict:
+          description: For CLOSED_MANUALLY — what the external system says after the close (spec §7.6).
+          type: [string, 'null']
+          enum: [UNKNOWN, NOT_FOUND, RESULT_RECEIVED, null]
         externalResult:
           description: Result received after manual close (D06), pending resolution.
           type: [object, 'null']
           properties:
-            outcome: { type: string }
+            outcome: { type: string, enum: [SUCCEEDED, FAILED] }
             resultCode: { type: [string, 'null'] }
             receivedAt: { type: string, format: date-time }
         allowedActions:
+          description: Empty for SUPERVISOR (read-only).
           type: array
-          items: { type: string, enum: [RETRY, CLOSE_MANUALLY, RESOLVE_DISCREPANCY] }
+          items: { type: string, enum: [RETRY, CLOSE_MANUALLY, ACCEPT_EXTERNAL_RESULT, KEEP_CLOSED, ACKNOWLEDGE_DISCREPANCY, ACKNOWLEDGE_REJECTION] }
         attempts: { type: array, items: { $ref: '#/components/schemas/Attempt' } }
         inboundMessages: { type: array, items: { $ref: '#/components/schemas/InboundMessage' } }
         audit: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
     ProblemKind:
       type: string
-      enum: [ATTENTION_REQUIRED, OUTCOME_UNKNOWN, REJECTED, DISCREPANCY, RESULT_OVERDUE]
+      enum: [ATTENTION_REQUIRED, OUTCOME_UNKNOWN, REJECTED, DISCREPANCY, RESULT_OVERDUE, CLOSED_UNVERIFIED]
     ProblemQueue:
       type: object
       required: [items, page, size, totalElements, quarantineOpen]
@@ -798,7 +906,11 @@ components:
         taskId: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/DiscrepancyType' }
         ourState: { $ref: '#/components/schemas/TaskState' }
-        externalState: { type: [string, 'null'], description: RECEIVED/COMPLETED/FAILED or null when unknown }
+        externalState:
+          description: Emulator operation state; null when the operation is unknown externally (404).
+          type: [string, 'null']
+          enum: [RECEIVED, COMPLETED, FAILED, null]
+        taskVersion: { type: integer, format: int64, description: Task version at comparison time — send as expectedVersion }
         externalExecutionCount: { type: [integer, 'null'] }
         suggestedActions: { type: array, items: { $ref: '#/components/schemas/ReconciliationAction' } }
         resolvedAction: { type: [string, 'null'] }
@@ -826,6 +938,7 @@ components:
           type: object
           additionalProperties: { type: integer }
         closedManuallyUnconfirmed: { type: integer, description: "Shown separately; NOT counted as completed" }
+        closedManuallyAwaitingResolution: { type: integer, description: "Closed manually, external result received, not yet resolved; NOT counted as completed" }
         items:
           type: array
           maxItems: 500
@@ -851,5 +964,6 @@ components:
         duplicateDeliveryNext: { type: integer, minimum: 0 }
         resultDelayMs: { type: integer, minimum: 0 }
         reorderNext: { type: integer, minimum: 0 }
+        dropResultNext: { type: integer, minimum: 0 }
         rateLimitNext: { type: integer, minimum: 0 }
         executionDelayMs: { type: integer, minimum: 0 }

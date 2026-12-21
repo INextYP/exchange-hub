@@ -8,11 +8,13 @@
 - Повтор с тем же `operationKey` и тем же содержимым → `200 duplicate: true`; с другим содержимым → `409` (защита от ошибки клиента).
 - Результаты: `messageId` (уникален на сообщение, переотправка сохраняет его) + `sequence` (монотонен в пределах операции, назначает эмулятор при создании сообщения).
 - Приложение хранит `task.last_sequence`. Правило (`ResultOrderingPolicy`, чистая функция в модуле `tasks`):
-  1. `messageId` уже обработан → `DUPLICATE`;
+  1. `messageId` уже обработан → `DUPLICATE`. «Обработан» = есть строка в `processed_message`, вставленная **в одной транзакции с применением**. Сырые записи `RECEIVED` и записи с неверной подписью дедупликацию не занимают (иначе сбой между сохранением и применением или поддельное сообщение с чужим `messageId` навсегда заблокировали бы настоящий результат);
   2. `sequence` ≤ `last_sequence` → `STALE`;
-  3. задание в `COMPLETED`/`REJECTED` → `IGNORED_FINAL` (+ `discrepancy`, если исход другой);
-  4. задание в `CLOSED_MANUALLY` → `RECORDED_DISCREPANCY`;
-  5. иначе → `APPLIED` (T8/T9/T10), `last_sequence` := `sequence`.
+  3. задание в `COMPLETED`/`REJECTED` → `IGNORED_FINAL` (+ `discrepancy`, если `RESULT` с другим исходом);
+  4. задание в `CLOSED_MANUALLY`: `RESULT` → `RECORDED_DISCREPANCY` (T11); `PROGRESS` → `APPLIED` без смены состояния (T11a);
+  5. иначе → `APPLIED` (T8/T9/T10/T10a).
+  Во всех случаях, кроме `DUPLICATE` и `STALE`, `last_sequence` := `sequence`.
+- Pull-путь (`latestResult` из запроса статуса, действие сверки) проходит то же правило с тем же `messageId`.
 - Каждое решение пишется в историю входящих сообщений с пометкой.
 
 ## Почему не «последнее пришедшее»

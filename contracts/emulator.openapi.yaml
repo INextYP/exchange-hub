@@ -16,8 +16,18 @@ info:
 
     Result webhook signature: `X-Signature: sha256=<hex(HMAC-SHA256(secret, X-Timestamp + "." + rawBody))>`,
     `X-Timestamp` = unix epoch seconds. The receiver rejects timestamps outside a ±300 s window.
+    **Every delivery attempt is signed anew with the current time** (redeliveries never reuse old headers).
+    The webhook target is configured on the emulator (`EMULATOR_CALLBACK_URL`), never taken from requests.
+
+    Persistence: operations, executions, the execution queue, the delivery queue and the fault configuration
+    are stored in the emulator's own database; a restart loses nothing.
+
+    Authentication: operation endpoints require `X-Client-Token` (`EMULATOR_CLIENT_TOKEN`);
+    admin endpoints require `X-Admin-Token` (`EMULATOR_ADMIN_TOKEN`).
 servers:
   - url: http://localhost:8081
+security:
+  - clientToken: []
 tags:
   - name: operations
   - name: admin
@@ -103,7 +113,9 @@ paths:
     post:
       tags: [operations]
       operationId: getOperationStatusBatch
-      summary: Statuses for up to 1000 operation keys (reconciliation)
+      summary: Statuses for up to 500 operation keys (reconciliation)
+      parameters:
+        - $ref: '#/components/parameters/AttemptIdHeader'
       requestBody:
         required: true
         content:
@@ -114,7 +126,7 @@ paths:
               properties:
                 operationKeys:
                   type: array
-                  maxItems: 1000
+                  maxItems: 500
                   items: { type: string, format: uuid }
       responses:
         '200':
@@ -212,11 +224,66 @@ paths:
     post:
       tags: [admin]
       operationId: injectGarbage
-      summary: Immediately deliver one unparseable message to the configured callback
+      summary: Deliver one unparseable message to the configured callback
+      description: |
+        The body is not valid JSON but is **correctly signed** and sent with `Content-Type: application/json`,
+        so the receiver classifies it as UNPARSEABLE (quarantine), not as INVALID_SIGNATURE.
       security: [{ adminToken: [] }]
       responses:
         '202':
           description: Scheduled for delivery.
+  /api/v1/admin/operations/{operationKey}:
+    delete:
+      tags: [admin]
+      operationId: forgetOperation
+      summary: Fault — the external system "forgets" an operation (demonstrates MISSING_EXTERNALLY / T17)
+      description: Removes the operation, its pending executions and deliveries. Execution history is kept for the independent counter.
+      security: [{ adminToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OperationKeyPath'
+      responses:
+        '204':
+          description: Forgotten.
+        '404':
+          description: Unknown key.
+  /api/v1/admin/seed:
+    post:
+      tags: [admin]
+      operationId: seedOperations
+      summary: Bulk-create operations consistent with the main app's demo seed (no deliveries are sent)
+      security: [{ adminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operations]
+              properties:
+                operations:
+                  type: array
+                  maxItems: 10000
+                  items:
+                    type: object
+                    required: [operationKey, operationType, payload, status, receivedAt]
+                    properties:
+                      operationKey: { type: string, format: uuid }
+                      operationType: { $ref: '#/components/schemas/OperationType' }
+                      payload: { $ref: '#/components/schemas/OperationPayload' }
+                      status: { $ref: '#/components/schemas/OperationState' }
+                      receivedAt: { type: string, format: date-time }
+                      executedAt: { type: [string, 'null'], format: date-time }
+                      resultCode: { type: [string, 'null'] }
+      responses:
+        '201':
+          description: Seeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [created]
+                properties:
+                  created: { type: integer }
 
 webhooks:
   operationResult:
@@ -232,10 +299,6 @@ webhooks:
           in: header
           required: true
           schema: { type: string, pattern: '^[0-9]+$' }
-        - name: X-Message-Id
-          in: header
-          required: false
-          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -245,12 +308,16 @@ webhooks:
         '200':
           description: Received (applied, ignored or quarantined). Emulator stops redelivering.
         '401':
-          description: Signature rejected. Emulator stops redelivering this message (logged).
+          description: Signature rejected. Emulator stops redelivering this message (logged); the receiver recovers the result by polling status.
         '5XX':
           description: Receiver failure. Emulator redelivers with backoff.
 
 components:
   securitySchemes:
+    clientToken:
+      type: apiKey
+      in: header
+      name: X-Client-Token
     adminToken:
       type: apiKey
       in: header
@@ -277,17 +344,20 @@ components:
       additionalProperties: false
       properties:
         reference: { type: string, pattern: '^[A-Za-z0-9-]{3,64}$' }
-        amount: { type: [string, 'null'], pattern: '^[0-9]{1,8}(\.[0-9]{1,2})?$', description: Decimal as string }
+        amount:
+          type: [string, 'null']
+          pattern: '^[0-9]{1,8}(\.[0-9]{1,2})?$'
+          x-maximum: '10000000'
+          description: Decimal as string, 0..10000000 (maximum enforced by validation). amount > 1000000 makes execution FAIL (AMOUNT_LIMIT_EXCEEDED).
         comment: { type: [string, 'null'], maxLength: 500 }
     SubmitOperationRequest:
       type: object
-      required: [operationKey, attemptId, operationType, payload, callbackUrl]
+      required: [operationKey, attemptId, operationType, payload]
       properties:
         operationKey: { type: string, format: uuid, description: Stable business operation key (D03) }
         attemptId: { type: string, format: uuid, description: Must equal X-Attempt-Id }
         operationType: { $ref: '#/components/schemas/OperationType' }
         payload: { $ref: '#/components/schemas/OperationPayload' }
-        callbackUrl: { type: string, format: uri }
     SubmitOperationResponse:
       type: object
       required: [operationKey, attemptId, status, duplicate, receivedAt]
@@ -297,17 +367,21 @@ components:
         status: { $ref: '#/components/schemas/OperationState' }
         duplicate: { type: boolean, description: true if the key was already known; not executed again }
         receivedAt: { type: string, format: date-time }
+    ExternalOutcome:
+      type: string
+      enum: [SUCCEEDED, FAILED]
     OperationState:
       type: string
       enum: [RECEIVED, COMPLETED, FAILED]
       description: RECEIVED = accepted, not yet executed; COMPLETED / FAILED = executed with that outcome.
     OperationStatus:
       type: object
-      required: [operationKey, status, executionCount, receivedAt, attemptIds]
+      required: [operationKey, status, executionCount, submissions, receivedAt, attemptIds]
       properties:
         operationKey: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/OperationState' }
         executionCount: { type: integer, minimum: 0, description: 0 or 1 by contract; >1 would be a defect }
+        submissions: { type: integer, minimum: 1, description: Number of submit requests received for this key }
         receivedAt: { type: string, format: date-time }
         executedAt: { type: [string, 'null'], format: date-time }
         attemptIds:
@@ -329,9 +403,10 @@ components:
           type: string
           enum: [PROGRESS, RESULT]
         outcome:
-          type: [string, 'null']
-          enum: [SUCCEEDED, FAILED, null]
-          description: Required when kind = RESULT.
+          description: Required when kind = RESULT, null for PROGRESS.
+          oneOf:
+            - $ref: '#/components/schemas/ExternalOutcome'
+            - type: 'null'
         resultCode: { type: [string, 'null'], description: e.g. CERT-000123 or AMOUNT_LIMIT_EXCEEDED }
         message: { type: [string, 'null'] }
         producedAt: { type: string, format: date-time }
@@ -341,12 +416,13 @@ components:
         Fault injection switches. Counters (`*Next`) apply to the next N matching events and then auto-disable.
       properties:
         unavailable: { type: boolean, default: false, description: All operation endpoints answer 503 }
-        loseResponseNext: { type: integer, minimum: 0, default: 0, description: "Store and execute, then delay the HTTP response beyond the client timeout" }
+        loseResponseNext: { type: integer, minimum: 0, default: 0, description: "Store and execute synchronously, commit, then delay the HTTP response by loseResponseDelayMs (beyond the client read timeout)" }
         loseResponseDelayMs: { type: integer, minimum: 0, default: 10000 }
         rejectContentNext: { type: integer, minimum: 0, default: 0, description: Answer 422 CONTENT_REJECTED }
         duplicateDeliveryNext: { type: integer, minimum: 0, default: 0, description: Deliver the next result message twice (same messageId) }
         resultDelayMs: { type: integer, minimum: 0, default: 0, description: Extra delay before result delivery (emulator Clock) }
         reorderNext: { type: integer, minimum: 0, default: 0, description: Deliver RESULT before PROGRESS for the next N operations }
+        dropResultNext: { type: integer, minimum: 0, default: 0, description: "Record the RESULT message but never deliver it (receiver must recover by polling status)" }
         rateLimitNext: { type: integer, minimum: 0, default: 0, description: Answer 429 with Retry-After }
         executionDelayMs: { type: integer, minimum: 0, default: 1000 }
     ExecutionCount:

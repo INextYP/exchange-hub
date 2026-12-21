@@ -13,7 +13,13 @@ D07: задание не теряется при недоступности вн
 5. Детерминированные тесты через внедряемый `Clock`.
 
 ## Решение
-Явная таблица `dispatch_outbox` (`task_id`, `kind` SUBMIT/STATUS_CHECK, `state` PENDING/IN_FLIGHT/DONE/CANCELLED, `attempts`, `next_attempt_at`, `lease_until`, `lease_owner`, `last_error`, `version`). Запись создаётся в одной транзакции с заданием. Диспетчер: транзакция 1 — захват и аренда + запись попытки; сетевой вызов вне транзакции; транзакция 2 — исход.
+Явная таблица `dispatch_outbox` (`task_id`, `kind` SUBMIT/STATUS_CHECK, `state` PENDING/IN_FLIGHT/DONE/CANCELLED, `attempts`, `consecutive_failures`, `next_attempt_at`, `lease_until`, `lease_owner`, `last_error`, `version`). На задание не более одной активной записи (частичный уникальный индекс по `task_id` где `state in (PENDING, IN_FLIGHT)`). Запись создаётся в одной транзакции с заданием. Диспетчер: транзакция 1 — захват и аренда + строка попытки; сетевой вызов вне транзакции; транзакция 2 — исход.
+
+Правила, закрывающие гонки:
+- **Ограждение аренды:** транзакция 2 меняет запись только `WHERE id = :id AND lease_owner = :me AND version = :v`; иначе исход попытки пишется как `LEASE_LOST`, состояние задания не трогается.
+- **Время только из `Clock`:** `next_attempt_at <= :now`, `lease_until < :now` — параметры запроса, не SQL `now()` (иначе тесты с `MutableClock` не увидят истечения аренды).
+- **Счётчики попыток живут в outbox**, самопетли не меняют `task.version` (иначе ручной повтор оператора постоянно получал бы `409`).
+- **Ручной повтор** при записи `IN_FLIGHT` → `409 ATTEMPT_IN_FLIGHT`; при `PENDING` → `next_attempt_at = :now`.
 
 EPR не используется: он переотправляет публикации целиком при рестарте или по расписанию, не даёт пауз на уровне записи, аренды и `SKIP LOCKED`, а его состояние не предназначено для показа оператору. Доменные события Modulith внутри приложения (аудит) — синхронные, в той же транзакции (`@EventListener`), без EPR; поэтому таблица `event_publication` не нужна.
 
