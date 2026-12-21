@@ -3,6 +3,7 @@ package dev.exchangehub.emulator.admin;
 import dev.exchangehub.emulator.common.ApiException;
 import dev.exchangehub.emulator.common.Sql;
 import dev.exchangehub.emulator.delivery.OutboundMessages;
+import dev.exchangehub.emulator.faults.FaultService;
 import dev.exchangehub.emulator.operations.PayloadCodec;
 import java.time.Clock;
 import java.time.Instant;
@@ -28,15 +29,17 @@ public class AdminService {
     private final JsonMapper mapper;
     private final PayloadCodec codec;
     private final OutboundMessages messages;
+    private final FaultService faults;
 
     public AdminService(JdbcClient jdbc, PlatformTransactionManager tm, Clock clock, JsonMapper mapper,
-            PayloadCodec codec, OutboundMessages messages) {
+            PayloadCodec codec, OutboundMessages messages, FaultService faults) {
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(tm);
         this.clock = clock;
         this.mapper = mapper;
         this.codec = codec;
         this.messages = messages;
+        this.faults = faults;
     }
 
     /** Counts come from the emulator's own tables; an unknown or forgotten key answers zeros, never 404. */
@@ -131,6 +134,11 @@ public class AdminService {
             return 0;
         }
         messages.create(key, 1, "PROGRESS", null, null, "accepted", received, received, "DELIVERED");
+        if (!executed) {
+            // in-flight seeded operations complete normally: queued with the current executionDelayMs
+            jdbc.sql("insert into execution_queue (operation_key, due_at) values (?, ?)").param(key)
+                    .param(Sql.ts(clock.instant().plusMillis(faults.get().number("executionDelayMs")))).update();
+        }
         if (executed) {
             jdbc.sql("""
                     insert into executions (operation_key, executed_at, outcome, result_code) values (?, ?, ?, ?)

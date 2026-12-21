@@ -24,7 +24,7 @@ public class ExecutionService {
 
     public static final BigDecimal AMOUNT_LIMIT = new BigDecimal("1000000");
 
-    private record Outcome(String outcome, String code) { }
+    private record Fact(String outcome, String code, Instant executedAt) { }
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
@@ -51,61 +51,62 @@ public class ExecutionService {
         });
     }
 
-    /** Must run inside a transaction. */
+    /** Must run inside a transaction. Does nothing for an operation that is gone or already executed. */
     void execute(UUID key) {
-        Optional<String[]> op = jdbc.sql("select operation_type, payload from operations where operation_key = ? for update")
-                .param(key).query((rs, i) -> new String[] {rs.getString(1), rs.getString(2)}).optional();
-        if (op.isEmpty()) {
-            return; // forgotten between claim and execution
+        Optional<String[]> op = jdbc.sql("""
+                select operation_type, payload, status from operations where operation_key = ? for update""")
+                .param(key).query((rs, i) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3)}).optional();
+        if (op.isEmpty() || !"RECEIVED".equals(op.get()[2])) {
+            return; // forgotten between claim and execution, or already executed: status and executions stay as they are
         }
         Instant now = clock.instant();
-        Optional<Outcome> existing = jdbc.sql("select outcome, result_code from executions where operation_key = ?")
-                .param(key).query((rs, i) -> new Outcome(rs.getString(1), rs.getString(2))).optional();
-        Outcome outcome;
+        Optional<Fact> existing = jdbc.sql("select outcome, result_code, executed_at from executions where operation_key = ?")
+                .param(key).query((rs, i) -> new Fact(rs.getString(1), rs.getString(2), Sql.instant(rs, "executed_at"))).optional();
+        Fact fact;
         if (existing.isPresent()) {
-            outcome = existing.get(); // already executed (e.g. forgotten and re-submitted): never a second time
+            fact = existing.get(); // executed before (the operation was forgotten and re-submitted): never a second time
         } else {
-            outcome = decide(op.get()[0], op.get()[1]);
+            Fact decided = decide(op.get()[0], op.get()[1], now);
             jdbc.sql("""
                     insert into executions (operation_key, executed_at, outcome, result_code) values (?, ?, ?, ?)
                     on conflict (operation_key) do nothing""")
-                    .param(key).param(Sql.ts(now)).param(outcome.outcome()).param(outcome.code()).update();
+                    .param(key).param(Sql.ts(decided.executedAt())).param(decided.outcome()).param(decided.code()).update();
+            fact = decided;
         }
         jdbc.sql("""
                 update operations set status = ?, executed_at = ?, result_outcome = ?, result_code = ?, next_sequence = 3
                 where operation_key = ?""")
-                .param("SUCCEEDED".equals(outcome.outcome()) ? "COMPLETED" : "FAILED").param(Sql.ts(now))
-                .param(outcome.outcome()).param(outcome.code()).param(key).update();
-        createResultMessage(key, outcome, now);
+                .param("SUCCEEDED".equals(fact.outcome()) ? "COMPLETED" : "FAILED").param(Sql.ts(fact.executedAt()))
+                .param(fact.outcome()).param(fact.code()).param(key).update();
+        createResultMessage(key, fact, now);
     }
 
-    private void createResultMessage(UUID key, Outcome outcome, Instant now) {
+    /**
+     * Creates RESULT (sequence 2). With the reorder fault (decided at acceptance) PROGRESS is HELD: it is released
+     * with the same due time and RESULT is made due 1 ms earlier, so RESULT is always delivered first.
+     */
+    private void createResultMessage(UUID key, Fact fact, Instant now) {
         boolean exists = jdbc.sql("select count(*) from outbound_messages where operation_key = ? and sequence = 2")
                 .param(key).query(Long.class).single() > 0;
         if (exists) {
             return;
         }
         boolean drop = faults.consume(Counter.DROP_RESULT);
-        boolean reorder = faults.consume(Counter.REORDER);
-        long delay = faults.get().number("resultDelayMs");
-        Instant due = now.plusMillis(delay);
-        if (reorder) {
-            // deliver RESULT before a still undelivered PROGRESS: due_at strictly before PROGRESS's
-            Optional<Instant> progressDue = jdbc.sql("""
-                    select due_at from outbound_messages where operation_key = ? and sequence = 1 and state = 'PENDING'""")
-                    .param(key).query((rs, i) -> Sql.instant(rs, "due_at")).optional();
-            if (progressDue.isPresent()) {
-                due = progressDue.get().minusMillis(1);
-            }
-        }
-        messages.create(key, 2, "RESULT", outcome.outcome(), outcome.code(),
-                "SUCCEEDED".equals(outcome.outcome()) ? "executed" : "execution failed", now, due, drop ? "DROPPED" : "PENDING");
+        Instant due = now.plusMillis(faults.get().number("resultDelayMs"));
+        int released = jdbc.sql("""
+                update outbound_messages set state = 'PENDING', due_at = ?
+                where operation_key = ? and sequence = 1 and state = 'HELD'""")
+                .param(Sql.ts(due)).param(key).update();
+        Instant resultDue = released > 0 ? due.minusMillis(1) : due;
+        messages.create(key, 2, "RESULT", fact.outcome(), fact.code(),
+                "SUCCEEDED".equals(fact.outcome()) ? "executed" : "execution failed", now, resultDue,
+                drop ? "DROPPED" : "PENDING");
     }
 
-    private Outcome decide(String type, String payloadJson) {
+    private Fact decide(String type, String payloadJson, Instant now) {
         String amount = mapper.readTree(payloadJson).path("amount").asString(null);
         if (amount != null && new BigDecimal(amount).compareTo(AMOUNT_LIMIT) > 0) {
-            return new Outcome("FAILED", "AMOUNT_LIMIT_EXCEEDED");
+            return new Fact("FAILED", "AMOUNT_LIMIT_EXCEEDED", now);
         }
         long n = jdbc.sql("""
                 insert into counters (name, value) values ('result_code', 1)
@@ -116,6 +117,6 @@ public class ExecutionService {
             case "CLOSE_CONTRACT" -> "CLOSE-";
             default -> "CERT-";
         };
-        return new Outcome("SUCCEEDED", prefix + String.format("%06d", n));
+        return new Fact("SUCCEEDED", prefix + String.format("%06d", n), now);
     }
 }

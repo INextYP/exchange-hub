@@ -112,7 +112,9 @@ public class OperationService {
             recordAttempt(key, attemptId, "SUBMIT", now);
             jdbc.sql("insert into execution_queue (operation_key, due_at) values (?, ?)")
                     .param(key).param(Sql.ts(now.plusMillis(delay))).update();
-            messages.create(key, 1, "PROGRESS", null, null, "accepted", now, now, "PENDING");
+            // reorder fault: decided now, PROGRESS is held until RESULT exists (see ExecutionService)
+            boolean hold = faults.consume(Counter.REORDER);
+            messages.create(key, 1, "PROGRESS", null, null, "accepted", now, now, hold ? "HELD" : "PENDING");
             return submitAnswer(202, key, attemptId, "RECEIVED", false, now);
         }
         Optional<Object[]> same = jdbc.sql("""

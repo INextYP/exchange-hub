@@ -42,15 +42,16 @@ create table execution_queue (
 
 create index ix_exec_queue_due on execution_queue (due_at);
 
--- outgoing result/progress messages; also the message log used for status.latestResult
+-- outgoing result/progress messages; also the message log used for status.latestResult.
+-- HELD = PROGRESS of an operation with the reorder fault: released right after its RESULT is created.
 create table outbound_messages (
     id            uuid primary key,
     message_id    uuid        not null,
     operation_key uuid        not null references operations (operation_key) on delete cascade,
     sequence      integer     not null,
-    kind          text        not null check (kind in ('PROGRESS', 'RESULT', 'GARBAGE')),
+    kind          text        not null check (kind in ('PROGRESS', 'RESULT')),
     body          text        not null,
-    state         text        not null check (state in ('PENDING', 'DELIVERED', 'DROPPED', 'REJECTED')),
+    state         text        not null check (state in ('PENDING', 'HELD', 'DELIVERED', 'DROPPED', 'REJECTED')),
     due_at        timestamptz not null,
     attempts      integer     not null default 0,
     last_error    text,
