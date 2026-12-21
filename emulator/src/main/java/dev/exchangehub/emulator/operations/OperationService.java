@@ -4,7 +4,7 @@ import dev.exchangehub.emulator.common.ApiException;
 import dev.exchangehub.emulator.common.Sql;
 import dev.exchangehub.emulator.delivery.OutboundMessages;
 import dev.exchangehub.emulator.execution.ExecutionService;
-import dev.exchangehub.emulator.faults.FaultConfig;
+import dev.exchangehub.emulator.faults.Counter;
 import dev.exchangehub.emulator.faults.FaultService;
 import java.time.Clock;
 import java.time.Instant;
@@ -58,7 +58,7 @@ public class OperationService {
         if (faults.get().unavailable()) {
             throw new ApiException(503, "SERVICE_UNAVAILABLE", "emulator is unavailable (fault)");
         }
-        if (faults.consume("rateLimitNext")) {
+        if (faults.consume(Counter.RATE_LIMIT)) {
             throw new ApiException(429, "RATE_LIMITED", "too many requests (fault)", Map.of("Retry-After", "5"));
         }
     }
@@ -88,12 +88,12 @@ public class OperationService {
         JsonNode type = body.get("operationType");
         PayloadCodec.Content content = codec.parse(type == null || !type.isString() ? null : type.asString(), body.get("payload"));
 
-        if (content.reference().startsWith("REJECT") || faults.consume("rejectContentNext")) {
+        if (content.reference().startsWith("REJECT") || faults.consume(Counter.REJECT_CONTENT)) {
             throw new ApiException(422, "CONTENT_REJECTED", "content rejected");
         }
 
         Answer answer = tx.execute(s -> store(key, attemptId, content));
-        if (faults.consume("loseResponseNext")) {
+        if (faults.consume(Counter.LOSE_RESPONSE)) {
             executions.executeNow(key);
             sleep(faults.get().number("loseResponseDelayMs"));
         }
@@ -250,8 +250,4 @@ public class OperationService {
         return n;
     }
 
-    /** Exposed for the admin API. */
-    public FaultConfig faultConfig() {
-        return faults.get();
-    }
 }

@@ -2,6 +2,7 @@ package dev.exchangehub.emulator.delivery;
 
 import dev.exchangehub.emulator.common.EmulatorProperties;
 import dev.exchangehub.emulator.common.Sql;
+import dev.exchangehub.emulator.faults.Counter;
 import dev.exchangehub.emulator.faults.FaultService;
 import java.io.IOException;
 import java.net.URI;
@@ -97,7 +98,7 @@ public class DeliveryWorker {
         boolean garbage = m.table().equals("garbage_messages");
         if (status >= 200 && status < 300) {
             finish(m, "DELIVERED", attempts, null, now);
-            if ("RESULT".equals(m.kind()) && faults.consume("duplicateDeliveryNext")) {
+            if ("RESULT".equals(m.kind()) && faults.consume(Counter.DUPLICATE_DELIVERY)) {
                 post(m.body()); // same message, same messageId, freshly signed
             }
         } else if (status >= 400 && status < 500 && status != 408 && status != 429) {

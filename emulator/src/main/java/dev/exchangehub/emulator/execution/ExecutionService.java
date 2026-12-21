@@ -2,6 +2,7 @@ package dev.exchangehub.emulator.execution;
 
 import dev.exchangehub.emulator.common.Sql;
 import dev.exchangehub.emulator.delivery.OutboundMessages;
+import dev.exchangehub.emulator.faults.Counter;
 import dev.exchangehub.emulator.faults.FaultService;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -84,8 +85,8 @@ public class ExecutionService {
         if (exists) {
             return;
         }
-        boolean drop = faults.consume("dropResultNext");
-        boolean reorder = faults.consume("reorderNext");
+        boolean drop = faults.consume(Counter.DROP_RESULT);
+        boolean reorder = faults.consume(Counter.REORDER);
         long delay = faults.get().number("resultDelayMs");
         Instant due = now.plusMillis(delay);
         if (reorder) {

@@ -2,7 +2,6 @@ package dev.exchangehub.emulator.faults;
 
 import dev.exchangehub.emulator.common.ApiException;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -11,8 +10,6 @@ import tools.jackson.databind.node.ObjectNode;
 /** Fault switches (contract {@code FaultConfig}): one boolean, the rest are non-negative numbers. */
 public final class FaultConfig {
 
-    public static final List<String> COUNTERS = List.of(
-            "loseResponseNext", "rejectContentNext", "duplicateDeliveryNext", "reorderNext", "dropResultNext", "rateLimitNext");
 
     private final Map<String, Object> values;
 
@@ -41,6 +38,11 @@ public final class FaultConfig {
             throw ApiException.badRequest("fault configuration must be a JSON object");
         }
         FaultConfig c = defaults(defaultExecutionDelayMs);
+        for (String name : n.propertyNames()) {
+            if (!c.values.containsKey(name)) {
+                throw ApiException.badRequest("unknown fault switch " + name);
+            }
+        }
         for (String key : c.values.keySet()) {
             JsonNode v = n.get(key);
             if (v == null || v.isNull()) {
@@ -65,13 +67,17 @@ public final class FaultConfig {
         return (Boolean) values.get("unavailable");
     }
 
+    public long count(Counter counter) {
+        return number(counter.key());
+    }
+
     public long number(String name) {
         return (Long) values.get(name);
     }
 
-    FaultConfig withNumber(String name, long value) {
+    FaultConfig withCount(Counter counter, long value) {
         Map<String, Object> m = new LinkedHashMap<>(values);
-        m.put(name, value);
+        m.put(counter.key(), value);
         return new FaultConfig(m);
     }
 

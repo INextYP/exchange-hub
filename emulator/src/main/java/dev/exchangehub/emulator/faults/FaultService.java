@@ -49,15 +49,23 @@ public class FaultService {
         return FaultConfig.fromJson(json, defaultExecutionDelayMs);
     }
 
-    /** @return true if the counter was positive; it is decremented (and so auto-disables at zero) */
-    public boolean consume(String counter) {
+
+    /**
+     * @return true if the counter was positive; it is decremented (and so switches off at zero). The common case
+     *         (counter at zero) is a plain read without a lock; the row is locked only to decrement, and only until
+     *         the surrounding transaction commits, so callers must not hold it across slow calls.
+     */
+    public boolean consume(Counter counter) {
+        if (read(false).count(counter) <= 0) {
+            return false;
+        }
         Boolean consumed = tx.execute(s -> {
             FaultConfig c = read(true);
-            long n = c.number(counter);
+            long n = c.count(counter);
             if (n <= 0) {
                 return false;
             }
-            write(c.withNumber(counter, n - 1));
+            write(c.withCount(counter, n - 1));
             return true;
         });
         return Boolean.TRUE.equals(consumed);
