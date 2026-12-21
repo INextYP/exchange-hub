@@ -1,0 +1,137 @@
+{
+  "generated_at": "2026-12-21T15:19:08.354+03:00",
+  "t0": "2026-12-21T14:44:23+03:00",
+  "submitted_at": "2026-12-21T15:19:08.354+03:00",
+  "calendar_duration_seconds": 2085,
+  "calendar_duration_note": "T0 (PROGRESS.md, первая строка) → время итогового коммита",
+  "sessions_wall_time_sum_seconds": 2558,
+  "sessions_wall_time_note": "сумма (конец − начало) по всем сессиям и субагентам; параллельные сессии суммируются, поэтому может превышать календарную длительность",
+  "sessions_active_time_sum_seconds": 2250,
+  "sessions_active_time_note": "сумма интервалов между соседними записями транскрипта, паузы длиннее 5 мин не учитываются",
+  "tokens_total": {
+    "input_tokens": 176,
+    "output_tokens": 211239,
+    "cache_creation_input_tokens": 455026,
+    "cache_read_input_tokens": 11578828
+  },
+  "tokens_by_model": {
+    "claude-opus-5-5": {
+      "input_tokens": 170,
+      "output_tokens": 204876,
+      "cache_creation_input_tokens": 366187,
+      "cache_read_input_tokens": 11518217
+    },
+    "claude-haiku-5-5": {
+      "input_tokens": 6,
+      "output_tokens": 6363,
+      "cache_creation_input_tokens": 88839,
+      "cache_read_input_tokens": 60611
+    }
+  },
+  "tokens_note": "из поля message.usage транскриптов, по одному разу на message.id; cache_* — входные токены из кеша/в кеш",
+  "tool_calls_total": 167,
+  "sessions_count": 3,
+  "cost": null,
+  "currency": null,
+  "cost_note": "подписка Claude, стоимость за токены недоступна",
+  "cost_estimate": null,
+  "cost_estimate_note": "оценка по публичным ценам API не приводится: цены для использованных моделей не сверены по официальному источнику на дату работы",
+  "sessions": [
+    {
+      "id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "parent_id": null,
+      "type": "main",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 150,
+        "output_tokens": 165401,
+        "cache_creation_input_tokens": 232571,
+        "cache_read_input_tokens": 10860338
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 150,
+          "output_tokens": 165401,
+          "cache_creation_input_tokens": 232571,
+          "cache_read_input_tokens": 10860338
+        }
+      },
+      "tool_calls": 147,
+      "tool_calls_by_name": {
+        "Read": 5,
+        "Bash": 42,
+        "Agent": 2,
+        "Write": 32,
+        "Edit": 66
+      },
+      "user_prompts": 3,
+      "assistant_messages": 74,
+      "api_errors": 0,
+      "wall_seconds": 2102,
+      "active_seconds": 1794
+    },
+    {
+      "id": "ac6a8b8d7f19348db",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 6,
+        "output_tokens": 6363,
+        "cache_creation_input_tokens": 88839,
+        "cache_read_input_tokens": 60611
+      },
+      "usage_by_model": {
+        "claude-haiku-5-5": {
+          "input_tokens": 6,
+          "output_tokens": 6363,
+          "cache_creation_input_tokens": 88839,
+          "cache_read_input_tokens": 60611
+        }
+      },
+      "tool_calls": 6,
+      "tool_calls_by_name": {
+        "WebFetch": 5,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 3,
+      "api_errors": 0,
+      "wall_seconds": 50,
+      "active_seconds": 50
+    },
+    {
+      "id": "ac6ea05ef2ffea95f",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 20,
+        "output_tokens": 39475,
+        "cache_creation_input_tokens": 133616,
+        "cache_read_input_tokens": 657879
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 20,
+          "output_tokens": 39475,
+          "cache_creation_input_tokens": 133616,
+          "cache_read_input_tokens": 657879
+        }
+      },
+      "tool_calls": 14,
+      "tool_calls_by_name": {
+        "Glob": 1,
+        "Read": 9,
+        "Bash": 2,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 10,
+      "api_errors": 0,
+      "wall_seconds": 405,
+      "active_seconds": 405
+    }
+  ]
+}
