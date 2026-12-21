@@ -1,36 +1,42 @@
 {
-  "generated_at": "2026-12-21T16:18:04.863+03:00",
+  "generated_at": "2026-12-21T17:04:58.212+03:00",
   "t0": "2026-12-21T14:44:23+03:00",
-  "submitted_at": "2026-12-21T16:18:04.862+03:00",
-  "calendar_duration_seconds": 5622,
+  "submitted_at": "2026-12-21T17:04:58.212+03:00",
+  "calendar_duration_seconds": 8435,
   "calendar_duration_note": "T0 (PROGRESS.md, первая строка) → время итогового коммита",
-  "sessions_wall_time_sum_seconds": 6687,
+  "sessions_wall_time_sum_seconds": 10602,
   "sessions_wall_time_note": "сумма (конец − начало) по всем сессиям и субагентам; параллельные сессии суммируются, поэтому может превышать календарную длительность",
-  "sessions_active_time_sum_seconds": 5723,
+  "sessions_active_time_sum_seconds": 7992,
   "sessions_active_time_note": "сумма интервалов между соседними записями транскрипта, паузы длиннее 5 мин не учитываются",
   "tokens_total": {
-    "input_tokens": 510,
-    "output_tokens": 437751,
-    "cache_creation_input_tokens": 1046188,
-    "cache_read_input_tokens": 42801482
+    "input_tokens": 658,
+    "output_tokens": 563406,
+    "cache_creation_input_tokens": 1278161,
+    "cache_read_input_tokens": 57909934
   },
   "tokens_by_model": {
     "claude-opus-5-5": {
-      "input_tokens": 494,
-      "output_tokens": 420894,
-      "cache_creation_input_tokens": 884987,
-      "cache_read_input_tokens": 42602517
+      "input_tokens": 580,
+      "output_tokens": 456678,
+      "cache_creation_input_tokens": 942219,
+      "cache_read_input_tokens": 54148797
     },
     "claude-haiku-5-5": {
       "input_tokens": 16,
       "output_tokens": 16857,
       "cache_creation_input_tokens": 161201,
       "cache_read_input_tokens": 198965
+    },
+    "claude-sonnet-5-5": {
+      "input_tokens": 62,
+      "output_tokens": 89871,
+      "cache_creation_input_tokens": 174741,
+      "cache_read_input_tokens": 3562172
     }
   },
   "tokens_note": "из поля message.usage транскриптов, по одному разу на message.id; cache_* — входные токены из кеша/в кеш",
-  "tool_calls_total": 360,
-  "sessions_count": 5,
+  "tool_calls_total": 438,
+  "sessions_count": 6,
   "cost": null,
   "currency": null,
   "cost_note": "подписка Claude, стоимость за токены недоступна",
@@ -43,32 +49,32 @@
       "type": "main",
       "model": "claude-opus-5-5",
       "usage": {
-        "input_tokens": 402,
-        "output_tokens": 339057,
-        "cache_creation_input_tokens": 545068,
-        "cache_read_input_tokens": 36955416
+        "input_tokens": 488,
+        "output_tokens": 374841,
+        "cache_creation_input_tokens": 602300,
+        "cache_read_input_tokens": 48501696
       },
       "usage_by_model": {
         "claude-opus-5-5": {
-          "input_tokens": 402,
-          "output_tokens": 339057,
-          "cache_creation_input_tokens": 545068,
-          "cache_read_input_tokens": 36955416
+          "input_tokens": 488,
+          "output_tokens": 374841,
+          "cache_creation_input_tokens": 602300,
+          "cache_read_input_tokens": 48501696
         }
       },
-      "tool_calls": 294,
+      "tool_calls": 334,
       "tool_calls_by_name": {
         "Read": 9,
-        "Bash": 135,
-        "Agent": 4,
+        "Bash": 174,
+        "Agent": 5,
         "Write": 71,
         "Edit": 75
       },
-      "user_prompts": 7,
-      "assistant_messages": 195,
+      "user_prompts": 8,
+      "assistant_messages": 237,
       "api_errors": 0,
-      "wall_seconds": 5640,
-      "active_seconds": 4676
+      "wall_seconds": 8454,
+      "active_seconds": 5844
     },
     {
       "id": "ac6a8b8d7f19348db",
@@ -194,6 +200,37 @@
       "api_errors": 0,
       "wall_seconds": 536,
       "active_seconds": 536
+    },
+    {
+      "id": "a8a82686cc22dd7d5",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 62,
+        "output_tokens": 89871,
+        "cache_creation_input_tokens": 174741,
+        "cache_read_input_tokens": 3562172
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 62,
+          "output_tokens": 89871,
+          "cache_creation_input_tokens": 174741,
+          "cache_read_input_tokens": 3562172
+        }
+      },
+      "tool_calls": 38,
+      "tool_calls_by_name": {
+        "Bash": 27,
+        "Write": 10,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 29,
+      "api_errors": 0,
+      "wall_seconds": 1101,
+      "active_seconds": 1101
     }
   ]
 }
