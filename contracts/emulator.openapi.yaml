@@ -46,6 +46,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/SubmitOperationRequest' }
       responses:
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '202':
           description: Accepted for the first time; will be executed asynchronously.
           content:
@@ -94,6 +95,7 @@ paths:
         - $ref: '#/components/parameters/OperationKeyPath'
         - $ref: '#/components/parameters/AttemptIdHeader'
       responses:
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '200':
           description: Operation known.
           content:
@@ -129,6 +131,7 @@ paths:
                   maxItems: 500
                   items: { type: string, format: uuid }
       responses:
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '200':
           description: Known operations; unknown keys are listed in `unknown`.
           content:
@@ -155,6 +158,7 @@ paths:
       operationId: getFaults
       security: [{ adminToken: [] }]
       responses:
+        '401': { $ref: '#/components/responses/AdminUnauthorized' }
         '200':
           description: Current fault configuration.
           content:
@@ -170,6 +174,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/FaultConfig' }
       responses:
+        '401': { $ref: '#/components/responses/AdminUnauthorized' }
         '200':
           description: Applied configuration.
           content:
@@ -181,6 +186,7 @@ paths:
       operationId: resetFaults
       security: [{ adminToken: [] }]
       responses:
+        '401': { $ref: '#/components/responses/AdminUnauthorized' }
         '200':
           description: All faults disabled.
           content:
@@ -195,6 +201,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OperationKeyPath'
       responses:
+        '401': { $ref: '#/components/responses/AdminUnauthorized' }
         '200':
           description: Execution facts as recorded by the emulator.
           content:
@@ -207,6 +214,7 @@ paths:
       summary: Aggregate counters (used by load tests to verify zero double executions)
       security: [{ adminToken: [] }]
       responses:
+        '401': { $ref: '#/components/responses/AdminUnauthorized' }
         '200':
           description: Totals.
           content:
@@ -230,6 +238,7 @@ paths:
         so the receiver classifies it as UNPARSEABLE (quarantine), not as INVALID_SIGNATURE.
       security: [{ adminToken: [] }]
       responses:
+        '401': { $ref: '#/components/responses/AdminUnauthorized' }
         '202':
           description: Scheduled for delivery.
   /api/v1/admin/operations/{operationKey}:
@@ -242,6 +251,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/OperationKeyPath'
       responses:
+        '401': { $ref: '#/components/responses/AdminUnauthorized' }
         '204':
           description: Forgotten.
         '404':
@@ -275,6 +285,7 @@ paths:
                       executedAt: { type: [string, 'null'], format: date-time }
                       resultCode: { type: [string, 'null'] }
       responses:
+        '401': { $ref: '#/components/responses/AdminUnauthorized' }
         '201':
           description: Seeded.
           content:
@@ -322,6 +333,17 @@ components:
       type: apiKey
       in: header
       name: X-Admin-Token
+  responses:
+    ClientUnauthorized:
+      description: Missing or wrong `X-Client-Token`. Problem Details with `code = INVALID_CLIENT_TOKEN`. Nothing is stored or executed.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    AdminUnauthorized:
+      description: Missing or wrong `X-Admin-Token`. Problem Details with `code = INVALID_ADMIN_TOKEN`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
   parameters:
     AttemptIdHeader:
       name: X-Attempt-Id

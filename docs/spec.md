@@ -167,7 +167,7 @@ stateDiagram-v2
 
 ## 6. Обмен с внешней системой (эмулятором)
 
-Контракт: `contracts/emulator.openapi.yaml`. API операций эмулятора требует `X-Client-Token` (`EMULATOR_CLIENT_TOKEN`), API управления — `X-Admin-Token` (`EMULATOR_ADMIN_TOKEN`). Адрес доставки результатов задаётся конфигурацией эмулятора (`EMULATOR_CALLBACK_URL`), а не запросом (нет SSRF).
+Контракт: `contracts/emulator.openapi.yaml`. API операций эмулятора требует `X-Client-Token` (`EMULATOR_CLIENT_TOKEN`), API управления — `X-Admin-Token` (`EMULATOR_ADMIN_TOKEN`). Без токена или с неверным — `401` Problem Details с `code = INVALID_CLIENT_TOKEN` / `INVALID_ADMIN_TOKEN`; запрос не обрабатывается, ничего не сохраняется (токены сравниваются за постоянное время). Адрес доставки результатов задаётся конфигурацией эмулятора (`EMULATOR_CALLBACK_URL`), а не запросом (нет SSRF).
 
 ### 6.1 Отправка
 `POST /api/v1/operations` (`X-Attempt-Id`), тело `{operationKey, attemptId, operationType, payload}`.
