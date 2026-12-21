@@ -1,0 +1,27 @@
+.claude/settings.local.json
+
+# build / deps
+.gradle/
+build/
+out/
+node_modules/
+web/dist/
+*.class
+.idea/
+*.iml
+.vscode/
+
+# agent worktrees and deliverables
+.worktrees/
+.claude/worktrees/
+dist/
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# test / perf artifacts
+playwright-report/
+test-results/
+perf/results/tmp/
