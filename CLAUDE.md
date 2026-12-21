@@ -30,8 +30,14 @@
 - «Готово» — только после запуска проверки и просмотра результата. Большие логи сжимать до «файл:строка → ошибка».
 - Ошибка повторилась дважды → правило сюда или автоматическая проверка.
 
+## Ветки и PR (с фазы 2, H04)
+- Каждый кусок — ветка от свежего `main` и PR через `gh pr create` (разбивка — `docs/plan.md`). Прямые пуши в `main` запрещены, `main` защищён (обязательные проверки CI `build`, `node`).
+- Описание PR: что сделано · затронутые D01–D08 · тесты (сначала красные, потом зелёные) · как проверить руками за пару минут · что не решено.
+- Ревью — субагент со свежим контекстом, комментарии в PR (`gh api .../pulls/N/reviews`, `event: COMMENT`); на каждое — исправляющий коммит или ответ (`.../comments/{id}/replies`).
+- Слияние только `gh pr merge --merge` (squash и rebase в репозитории отключены). Сам мержить можно только мелкие PR с зелёным CI и закрытым ревью; D01–D08, контракты, схема БД, безопасность — ждут руководителя. «СТОП» = PR готов, ссылку руководителю.
+
 ## Границы модулей `app` (`dev.exchangehub.app.*`)
-`tasks` ← `identity`, `common` · `dispatch` ← `tasks` · `inbound` ← `tasks` · `operator` ← `tasks`, `dispatch`, `inbound`, `identity` · `reconciliation` ← `tasks`, `dispatch`, `identity` · `audit` ← `tasks` (события), `identity` · `demo` ← `dispatch` · `identity` ← `common`. Внутренние пакеты `internal` других модулей не импортировать. Проверяет `ModularityTest` (Spring Modulith `verify()`). `app` в main-коде не импортирует `dev.exchangehub.emulator`.
+Модуль → от чего может зависеть: `audit` → `common` · `identity` → `audit` · `tasks` → `identity`, `audit` · `dispatch` → `tasks`, `audit` · `inbound` → `tasks`, `audit` · `operator` → `tasks`, `dispatch`, `inbound`, `identity`, `audit` · `reconciliation` → `tasks`, `dispatch`, `identity`, `audit` · `demo` → `dispatch`, `identity`, `audit` (все — ещё `common`). `tasks` не знает о `dispatch`: outbox создаётся слушателем событий `tasks` в той же транзакции. Внутренние пакеты `internal` других модулей не импортировать. Проверяет `ModularityTest` (Spring Modulith `verify()`). `app` в main-коде не импортирует `dev.exchangehub.emulator`.
 
 ## Запреты
 - Не выходить за папку проекта (кроме чтения транскриптов `$CLAUDE_CONFIG_DIR/projects/` для архива). Не трогать чужие папки, серверы, SSH.
