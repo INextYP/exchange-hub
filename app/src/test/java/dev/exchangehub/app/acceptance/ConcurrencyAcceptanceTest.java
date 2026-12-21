@@ -61,14 +61,29 @@ class ConcurrencyAcceptanceTest extends AcceptanceTest {
         }
         pump();
         Api operator = Api.as("operator1");
-        List<CompletableFuture<Api.Res>> closes = new ArrayList<>();
+        List<Long> versions = new ArrayList<>();
         for (UUID id : ids) {
-            long version = details(id).at("/task/version").asLong();
-            closes.add(CompletableFuture.supplyAsync(() -> operator.post("/api/operator/tasks/" + id + "/close",
-                    Map.of("expectedVersion", version, "reason", "Гонка с результатом"))));
+            versions.add(details(id).at("/task/version").asLong());
         }
-        CompletableFuture<Void> results = CompletableFuture.runAsync(() -> system.advanceAndPump(Duration.ofMinutes(10)));
-        results.get(60, TimeUnit.SECONDS);
+        // own pool (not the common ForkJoinPool) + barrier: closes and result delivery really start together (review PR1 #10)
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(ids.size() + 1);
+        List<CompletableFuture<Api.Res>> closes = new ArrayList<>();
+        try (java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(ids.size() + 1)) {
+            for (int i = 0; i < ids.size(); i++) {
+                UUID id = ids.get(i);
+                long version = versions.get(i);
+                closes.add(CompletableFuture.supplyAsync(() -> {
+                    awaitQuietly(start);
+                    return operator.post("/api/operator/tasks/" + id + "/close",
+                            Map.of("expectedVersion", version, "reason", "Гонка с результатом"));
+                }, pool));
+            }
+            CompletableFuture<Void> results = CompletableFuture.runAsync(() -> {
+                awaitQuietly(start);
+                system.advanceAndPump(Duration.ofMinutes(10));
+            }, pool);
+            results.get(60, TimeUnit.SECONDS);
+        }
 
         for (int i = 0; i < ids.size(); i++) {
             Api.Res close = closes.get(i).get(30, TimeUnit.SECONDS);
@@ -82,6 +97,14 @@ class ConcurrencyAcceptanceTest extends AcceptanceTest {
                 assertThat(close.status()).as("%s", close).isEqualTo(409);
                 assertThat(state).as("result first → completed, close rejected").isEqualTo("COMPLETED");
             }
+        }
+    }
+
+    private static void awaitQuietly(java.util.concurrent.CyclicBarrier barrier) {
+        try {
+            barrier.await(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException("start barrier", e);
         }
     }
 }

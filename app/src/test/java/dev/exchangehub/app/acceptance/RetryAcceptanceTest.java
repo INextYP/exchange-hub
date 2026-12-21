@@ -103,12 +103,16 @@ class RetryAcceptanceTest extends AcceptanceTest {
 
     @Test
     void sD05_9_unknownOutcomeIsNeverResentBlindly() {
+        // Only the app dispatcher runs until the end: the emulator neither executes queued work nor pushes results,
+        // so the task can learn the outcome only by asking (review PR1 #1).
         setFaults("loseResponseNext", 1);
         UUID id = createTask("CONTRACT-001");
-        system.app().getBean(dev.exchangehub.app.dispatch.Dispatcher.class).runOnce(); // only the app: submit times out
-        setFaults("unavailable", true);
-        advance(Duration.ofSeconds(1));
-        advance(Duration.ofSeconds(2));
+        system.dispatchOnly();                       // submit executed by the emulator, response lost → OUTCOME_UNKNOWN
+        setFaults("unavailable", true);              // status checks now fail with 503
+        for (int i = 0; i < 3; i++) {
+            system.clock.advance(Duration.ofSeconds(3)); // ≥ first pauses (base 2 s)
+            system.dispatchOnly();
+        }
 
         JsonNode d = details(id);
         assertThat(d.at("/task/state").asString()).isEqualTo("OUTCOME_UNKNOWN");
@@ -118,9 +122,29 @@ class RetryAcceptanceTest extends AcceptanceTest {
                 .allSatisfy(a -> assertThat(a.get("kind").asString()).isEqualTo("STATUS_CHECK"));
 
         setFaults("unavailable", false);
-        advance(Duration.ofSeconds(10));
+        system.clock.advance(Duration.ofSeconds(30));
+        system.dispatchOnly();                       // status check finds the result (latestResult) → COMPLETED by pull
         assertThat(state(id)).isEqualTo("COMPLETED");
         assertThat(emulator.submissions(id)).isEqualTo(1);
+        assertThat(emulator.executionCount(id)).isEqualTo(1);
+    }
+
+    @Test
+    void sD05_11_rateLimitIsTransientAndRespectsRetryAfter() {
+        setFaults("rateLimitNext", 1);
+        UUID id = createTask("CONTRACT-001");
+        pump();
+
+        JsonNode first = list(details(id).at("/attempts")).getFirst();
+        assertThat(first.get("httpStatus").asInt()).isEqualTo(429);
+        assertThat(first.get("outcome").asString()).isEqualTo("TRANSIENT_ERROR");
+        assertThat(pause(first)).as("pause ≥ Retry-After (emulator sends 5 s)").isGreaterThanOrEqualTo(5_000);
+
+        advance(Duration.ofSeconds(4));
+        assertThat(list(details(id).at("/attempts"))).as("no attempt before Retry-After").hasSize(1);
+        advance(Duration.ofSeconds(2));
+        assertThat(state(id)).isEqualTo("COMPLETED");
+        assertThat(emulator.executionCount(id)).isEqualTo(1);
     }
 
     private static long pause(JsonNode attempt) {

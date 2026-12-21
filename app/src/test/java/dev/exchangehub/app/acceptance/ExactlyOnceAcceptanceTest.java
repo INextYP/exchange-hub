@@ -2,6 +2,7 @@ package dev.exchangehub.app.acceptance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -17,8 +18,10 @@ class ExactlyOnceAcceptanceTest extends AcceptanceTest {
     void sD03_1_lostResponseIsResolvedByStatusCheckAndExecutesOnce() {
         setFaults("loseResponseNext", 1);
         UUID id = createTask("CONTRACT-001");
-
-        pump();
+        // only the app dispatcher: the status check must come before any push could tell the answer (review PR1 #3)
+        system.dispatchOnly();                        // submit executed, response lost → OUTCOME_UNKNOWN
+        system.clock.advance(Duration.ofSeconds(3));  // ≥ first pause (base 2 s)
+        system.dispatchOnly();                        // STATUS_CHECK → latestResult RESULT → COMPLETED by pull
 
         JsonNode d = details(id);
         List<JsonNode> attempts = list(d.at("/attempts"));
@@ -28,6 +31,8 @@ class ExactlyOnceAcceptanceTest extends AcceptanceTest {
         assertThat(attempts.get(1).get("kind").asString()).as("after an unknown outcome the next call is a status check").isEqualTo("STATUS_CHECK");
         assertThat(d.at("/task/state").asString()).isEqualTo("COMPLETED");
 
+        pump(); // late pushes of PROGRESS/RESULT are ignored, nothing is re-sent
+        assertThat(state(id)).isEqualTo("COMPLETED");
         assertThat(emulator.executionCount(id)).as("emulator execution count").isEqualTo(1);
         assertThat(emulator.submissions(id)).as("no blind re-send: emulator received one submission").isEqualTo(1);
     }
@@ -36,7 +41,9 @@ class ExactlyOnceAcceptanceTest extends AcceptanceTest {
     void sD04_1_everyAttemptHasItsOwnAttemptIdAndOperationKeyIsStable() {
         setFaults("loseResponseNext", 1);
         UUID id = createTask("CONTRACT-001");
-        pump();
+        system.dispatchOnly();
+        system.clock.advance(Duration.ofSeconds(3));
+        system.dispatchOnly();
 
         JsonNode d = details(id);
         assertThat(d.at("/operationKey").asString()).isEqualTo(id.toString());

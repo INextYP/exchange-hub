@@ -29,13 +29,19 @@ class DurabilityAcceptanceTest extends AcceptanceTest {
     void sD07_2_crashAfterTheCallIsRecoveredViaLeaseExpiryAndStatusCheck() {
         system.dispatchFaults.crashAt(DispatchFaultInjector.Point.AFTER_CALL, 1);
         UUID id = createTask("CONTRACT-001");
-        pump(); // submit reaches the emulator, then the app "crashes" before recording the outcome
+        // only the app dispatcher: no emulator push may finish the task before the lease expires (review PR1 #2)
+        system.dispatchOnly(); // submit reaches the emulator, then the app "crashes" before recording the outcome
 
-        advance(Duration.ofSeconds(61)); // lease (60s) expired
+        system.clock.advance(Duration.ofSeconds(61)); // lease (60 s) expired
+        system.dispatchOnly();                        // T4 LEASE_EXPIRED → STATUS_CHECK → found (RECEIVED) → ACCEPTED
 
         JsonNode d = details(id);
-        assertThat(d.at("/task/state").asString()).isEqualTo("COMPLETED");
         assertThat(list(d.at("/attempts"))).extracting(a -> a.get("trigger").asString()).contains("LEASE_EXPIRED");
+        assertThat(list(d.at("/attempts"))).extracting(a -> a.get("kind").asString()).containsExactly("SUBMIT", "STATUS_CHECK");
+        assertThat(d.at("/task/state").asString()).isEqualTo("ACCEPTED");
+
+        pump(); // now let the emulator execute and deliver
+        assertThat(state(id)).isEqualTo("COMPLETED");
         assertThat(emulator.executionCount(id)).isEqualTo(1);
         assertThat(emulator.submissions(id)).as("recovered by status check, not by a blind re-send").isEqualTo(1);
     }

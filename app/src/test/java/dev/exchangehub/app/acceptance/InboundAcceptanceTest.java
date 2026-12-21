@@ -60,14 +60,17 @@ class InboundAcceptanceTest extends AcceptanceTest {
         system.inboundFaults.crashAfterRawSave(2); // PROGRESS and RESULT first deliveries fail after raw save
         UUID id = createTask("CONTRACT-001");
         pump();
-        advance(Duration.ofMinutes(2)); // emulator redelivery backoff
+        // emulator redelivery pause is 1 s, 2 s, … (spec §6.2); 5 s stays well below the reprocessor threshold
+        // (60 s), so recovery must come from redelivery, not from background reprocessing (review PR1 #4)
+        advance(Duration.ofSeconds(5));
 
         assertThat(state(id)).isEqualTo("COMPLETED");
         assertThat(system.appCount("select count(*) from inbound_message"))
-                .as("2 raw records of the crashed deliveries + 2 redeliveries are all kept").isGreaterThanOrEqualTo(4);
+                .as("raw records of the crashed deliveries and of the redeliveries are all kept").isGreaterThanOrEqualTo(4);
         assertThat(system.appCount("select count(*) from processed_message"))
                 .as("PROGRESS and RESULT each processed exactly once").isEqualTo(2);
-        assertThat(system.appCount("select count(*) from processed_message where decision = 'APPLIED'")).isEqualTo(2);
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED'"))
+                .as("crashed raw records stay RECEIVED and do not occupy the dedup key").isEqualTo(2);
     }
 
     @Test

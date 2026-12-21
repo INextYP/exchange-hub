@@ -118,9 +118,14 @@ class IdempotencyAcceptanceTest extends AcceptanceTest {
         Api api = Api.as("initiator1");
         UUID key = UUID.randomUUID();
         Map<String, Object> input = taskInput("CONTRACT-777");
+        // own pool of 20 threads + start barrier: all requests leave together (review PR1 #10)
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(20);
         List<Callable<Api.Res>> calls = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
-            calls.add(() -> create(api, key, input));
+            calls.add(() -> {
+                start.await();
+                return create(api, key, input);
+            });
         }
 
         List<Api.Res> results = new ArrayList<>();

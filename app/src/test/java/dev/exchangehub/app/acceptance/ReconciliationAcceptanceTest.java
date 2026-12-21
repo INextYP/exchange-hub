@@ -77,6 +77,7 @@ class ReconciliationAcceptanceTest extends AcceptanceTest {
         Api.Res r = act(item, "APPLY_EXTERNAL_STATE");
 
         assertThat(r.status()).as("%s", r).isEqualTo(409);
+        assertThat(r.at("/code").asString()).isEqualTo("RECONCILIATION_STALE");
     }
 
     @Test
