@@ -7,7 +7,10 @@
     "lint:contracts": "redocly lint contracts/app.openapi.yaml contracts/emulator.openapi.yaml",
     "test:agent-log": "node --test \"tools/agent-log/test/*.test.mjs\"",
     "agent-log:registry": "node tools/agent-log/registry.mjs",
-    "agent-log:export": "node tools/agent-log/export.mjs"
+    "agent-log:export": "node tools/agent-log/export.mjs",
+    "test:tools": "node --test \"tools/agent-log/test/*.test.mjs\" \"tools/ci/test/*.test.mjs\"",
+    "acceptance:baseline": "node tools/ci/acceptance-ratchet.mjs --write",
+    "acceptance:ratchet": "node tools/ci/acceptance-ratchet.mjs --base-ref origin/main"
   },
   "devDependencies": {
     "@redocly/cli": "^2.97.0"

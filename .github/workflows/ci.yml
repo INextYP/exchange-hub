@@ -35,7 +35,7 @@ jobs:
           path: '**/build/reports/tests/'
           retention-days: 7
 
-  # Required check: OpenAPI contracts lint + agent-log tooling tests.
+  # Required check: OpenAPI contracts lint + tooling tests (agent-log, acceptance ratchet).
   node:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -50,10 +50,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint:contracts
-      - run: pnpm test:agent-log
+      - run: pnpm test:tools
 
   # Acceptance suite (real app + real emulator + PostgreSQL). Not a required check while the suite is red
-  # (phase 2/3, docs/plan.md); becomes required once it is fully green. The job summary lists pass/fail counts.
+  # (docs/plan.md); its results feed the required acceptance-ratchet job below. Becomes required once fully green.
   acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -66,27 +66,41 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Acceptance tests
         run: ./gradlew :app:test -Ptests=acceptance --console=plain
-      - name: Summary
+      - name: Upload JUnit results
         if: always()
-        run: |
-          node -e '
-          const fs = require("fs"), dir = "app/build/test-results/test";
-          if (!fs.existsSync(dir)) { console.log("no results"); process.exit(0); }
-          let t = 0, f = 0, rows = [];
-          for (const file of fs.readdirSync(dir).filter(x => x.endsWith(".xml"))) {
-            const s = fs.readFileSync(dir + "/" + file, "utf8");
-            const m = s.match(/<testsuite name="([^"]+)" tests="(\d+)" skipped="\d+" failures="(\d+)" errors="(\d+)"/);
-            if (!m) continue;
-            const bad = +m[3] + +m[4]; t += +m[2]; f += bad;
-            rows.push(`| ${m[1].split(".").pop()} | ${m[2] - bad} | ${bad} |`);
-          }
-          const out = [`### Acceptance: ${t - f}/${t} green`, "", "| Suite | green | red |", "|---|---|---|", ...rows].join("\n");
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + "\n");
-          console.log(out);'
-      - name: Upload test reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-junit
+          path: app/build/test-results/test/*.xml
+          retention-days: 7
+      - name: Upload HTML report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: acceptance-test-reports
           path: app/build/reports/tests/
           retention-days: 7
+
+  # Required check (H05): red acceptance tests do not block merging, regressions do. Every test green in the
+  # base branch must stay green, and ci/acceptance-baseline.json must list exactly the tests green now.
+  acceptance-ratchet:
+    needs: acceptance
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: acceptance-junit
+          path: acceptance-junit
+        continue-on-error: true
+      - name: Compare with base baseline
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: node tools/ci/acceptance-ratchet.mjs --results acceptance-junit --base-ref "$BASE_REF"
