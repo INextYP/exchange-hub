@@ -82,6 +82,16 @@ test('analyzeRecords counts usage once per message id and tool calls once per id
   assert.equal(a.active_ms, 11 * 1000); // the 59-minute gap is idle
 });
 
+test('session span ignores leading attachment records inherited from the parent session', () => {
+  const a = analyzeRecords([
+    { type: 'attachment', timestamp: '2026-12-21T11:44:11Z' },
+    { type: 'user', timestamp: '2026-12-21T12:03:12Z', message: { content: 'task' } },
+    { type: 'assistant', timestamp: '2026-12-21T12:09:57Z', message: { id: 'm', model: 'claude-opus-5-5', content: [] } },
+  ]);
+  assert.equal(new Date(a.start).toISOString(), '2026-12-21T12:03:12.000Z');
+  assert.equal(a.wall_ms, (6 * 60 + 45) * 1000);
+});
+
 test('sanitizer removes secrets and personal data but keeps UUIDs', () => {
   const s = createSanitizer({ identity, literals: ['super-hmac-secret-value'] });
   const sid = '99cfbc45-6752-4916-bd65-3faa83e635a8';

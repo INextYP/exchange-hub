@@ -31,10 +31,13 @@ export function analyzeRecords(records) {
   let apiErrors = 0;
   let userPrompts = 0;
   let assistantMessages = 0;
+  const fallbackTimestamps = [];
   for (const r of records) {
     if (r.timestamp) {
       const t = Date.parse(r.timestamp);
-      if (!Number.isNaN(t)) timestamps.push(t);
+      // Only conversation records define the session's time span: subagent transcripts start with an
+      // 'attachment' record carrying the parent session's start time.
+      if (!Number.isNaN(t)) (r.type === 'user' || r.type === 'assistant' ? timestamps : fallbackTimestamps).push(t);
     }
     if (r.version) versions.add(r.version);
     if (r.type === 'user' && !r.isMeta && typeof r.message?.content === 'string') userPrompts++;
@@ -59,6 +62,7 @@ export function analyzeRecords(records) {
       addUsage(total, r.message.usage);
     }
   }
+  if (timestamps.length === 0) timestamps.push(...fallbackTimestamps);
   timestamps.sort((a, b) => a - b);
   let activeMs = 0;
   for (let i = 1; i < timestamps.length; i++) {
