@@ -25,7 +25,8 @@ public final class Api {
     /** HTTP response with parsed JSON body (null if empty or not JSON). */
     public record Res(int status, String body, JsonNode json, Map<String, String> headers) {
         public JsonNode at(String pointer) {
-            return json == null ? null : json.at(pointer);
+            // MissingNode instead of null: a non-JSON body fails on the assertion, not with an NPE (review PR1 #11)
+            return json == null ? tools.jackson.databind.node.MissingNode.getInstance() : json.at(pointer);
         }
 
         @Override

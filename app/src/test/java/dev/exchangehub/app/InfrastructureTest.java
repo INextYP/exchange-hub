@@ -31,5 +31,8 @@ class InfrastructureTest {
         assertThat(system.emulator().getEnvironment().getProperty("spring.application.name")).isEqualTo("exchange-hub-emulator");
         assertThat(system.app().getEnvironment().getProperty("spring.application.name")).isEqualTo("exchange-hub");
         assertThat(system.emulator().getEnvironment().getProperty("spring.flyway.locations")).isEqualTo("classpath:db/migration/emulator");
+        assertThat(system.emulator().containsBean("springSecurityFilterChain"))
+                .as("the emulator has no Spring Security in production; the test context must not get it from the app classpath").isFalse();
+        assertThat(system.app().containsBean("springSecurityFilterChain")).isTrue();
     }
 }

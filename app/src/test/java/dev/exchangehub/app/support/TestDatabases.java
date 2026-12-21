@@ -2,7 +2,6 @@ package dev.exchangehub.app.support;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -63,14 +62,20 @@ public final class TestDatabases {
         return admin;
     }
 
-    private static void ensureDatabase(Db a, String name) {
+    private static final java.util.Set<String> RECREATED = new java.util.HashSet<>();
+
+    /**
+     * Drops and recreates the test database once per test JVM: migrations are applied to a clean schema every run,
+     * so an edited, not yet released migration never trips Flyway's checksum validation. Only the two test-only
+     * databases named above are touched.
+     */
+    private static synchronized void ensureDatabase(Db a, String name) {
+        if (!RECREATED.add(name)) {
+            return;
+        }
         try (Connection c = DriverManager.getConnection(a.url(), a.user(), a.password());
              Statement st = c.createStatement()) {
-            try (ResultSet rs = st.executeQuery("select 1 from pg_database where datname = '" + name + "'")) {
-                if (rs.next()) {
-                    return;
-                }
-            }
+            st.execute("drop database if exists " + name + " with (force)");
             st.execute("create database " + name);
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot prepare test database " + name + " on " + a.url(), e);

@@ -138,7 +138,26 @@ public final class TestSystem {
                         "--emulator.callback-url=" + appUrl() + "/api/inbound/results",
                         "--emulator.hmac-secret=" + HMAC_SECRET,
                         "--emulator.scheduler-enabled=false",
+                        // the app's test classpath carries Spring Security; the real emulator does not (review PR1 #5)
+                        "--spring.autoconfigure.exclude=" + securityAutoConfigurations(),
                         "--spring.profiles.active=test");
+    }
+
+    /** Auto-configurations from the security packages, resolved at runtime (no hard-coded class names). */
+    static String securityAutoConfigurations() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        org.springframework.boot.context.annotation.ImportCandidates
+                .load(org.springframework.boot.autoconfigure.AutoConfiguration.class, TestSystem.class.getClassLoader())
+                .forEach(n -> { if (n.contains(".security.")) names.add(n); });
+        if (names.isEmpty()) {
+            throw new IllegalStateException("no security auto-configurations found to exclude");
+        }
+        return String.join(",", names);
+    }
+
+    /** Runs only the app dispatcher once (no emulator execution or delivery) — for scenarios that must not race with push. */
+    public int dispatchOnly() {
+        return app.getBean(dev.exchangehub.app.dispatch.Dispatcher.class).runOnce();
     }
 
     /** Simulates an app process restart: same database, new context (D07). */
