@@ -58,8 +58,10 @@ create table outbound_messages (
     delivered_at  timestamptz
 );
 
-create index ix_outbound_due on outbound_messages (due_at) where state = 'PENDING';
-create index ix_outbound_op on outbound_messages (operation_key, sequence);
+-- one row per message and per (operation, sequence): duplicate delivery re-sends the same row (D04, review PR1 #13)
+create unique index uq_outbound_message_id on outbound_messages (message_id);
+create unique index uq_outbound_op_sequence on outbound_messages (operation_key, sequence);
+create index ix_outbound_due on outbound_messages (due_at, sequence) where state = 'PENDING';
 
 -- garbage messages are not tied to an operation
 create table garbage_messages (
