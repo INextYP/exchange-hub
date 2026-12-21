@@ -79,7 +79,9 @@ public final class EmulatorProbe {
         headers.forEach(b::header);
         try {
             HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-            return new Api.Res(r.statusCode(), r.body(), Api.parse(r.body()), Map.of());
+            Map<String, String> h = new java.util.LinkedHashMap<>();
+            r.headers().map().forEach((k, v) -> h.put(k.toLowerCase(), String.join(",", v)));
+            return new Api.Res(r.statusCode(), r.body(), Api.parse(r.body()), h);
         } catch (IOException e) {
             throw new IllegalStateException("emulator call failed: " + e, e);
         } catch (InterruptedException e) {

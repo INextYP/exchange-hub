@@ -3,6 +3,7 @@ package dev.exchangehub.app.acceptance;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.exchangehub.app.support.Api;
+import dev.exchangehub.app.support.TestSystem;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -42,15 +43,34 @@ class EmulatorAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
-    void sD08_3_emulatorApisRequireTheirTokens() {
+    void sD08_3_emulatorApisRejectMissingOrWrongTokensWithTheirOwnProblemCode() {
         UUID key = UUID.randomUUID();
-        Api.Res noClientToken = emulator.call("GET", "/api/v1/operations/" + key, null, Map.of("X-Attempt-Id", UUID.randomUUID().toString()));
-        Api.Res noAdminToken = emulator.call("GET", "/api/v1/admin/faults", null, Map.of());
-        Api.Res wrongAdminToken = emulator.call("GET", "/api/v1/admin/faults", null, Map.of("X-Admin-Token", "nope"));
+        String submit = """
+                {"operationKey":"%s","attemptId":"%s","operationType":"ISSUE_CERTIFICATE","payload":{"reference":"CONTRACT-001","amount":"100.00"}}"""
+                .formatted(key, UUID.randomUUID());
+        String attempt = UUID.randomUUID().toString();
 
-        assertThat(noClientToken.status()).isEqualTo(401);
-        assertThat(noAdminToken.status()).isEqualTo(401);
-        assertThat(wrongAdminToken.status()).isEqualTo(401);
+        assertUnauthorized(emulator.call("POST", "/api/v1/operations", submit, Map.of("X-Attempt-Id", attempt)), "INVALID_CLIENT_TOKEN");
+        assertUnauthorized(emulator.call("POST", "/api/v1/operations", submit,
+                Map.of("X-Attempt-Id", attempt, "X-Client-Token", "wrong-token")), "INVALID_CLIENT_TOKEN");
+        assertUnauthorized(emulator.call("GET", "/api/v1/operations/" + key, null, Map.of("X-Attempt-Id", attempt)), "INVALID_CLIENT_TOKEN");
+        assertUnauthorized(emulator.call("GET", "/api/v1/admin/faults", null, Map.of()), "INVALID_ADMIN_TOKEN");
+        assertUnauthorized(emulator.call("GET", "/api/v1/admin/faults", null, Map.of("X-Admin-Token", "wrong-token")), "INVALID_ADMIN_TOKEN");
+        assertUnauthorized(emulator.call("GET", "/api/v1/admin/faults", null,
+                Map.of("X-Admin-Token", TestSystem.CLIENT_TOKEN)), "INVALID_ADMIN_TOKEN"); // tokens are not interchangeable
+
+        Api.Res executions = emulator.executions(key);
+        assertThat(executions.status()).as("rejected submissions store nothing: %s", executions).isEqualTo(200);
+        assertThat(executions.json().get("submissions").asLong()).isZero();
+        assertThat(executions.json().get("executionCount").asLong()).isZero();
+    }
+
+    private static void assertUnauthorized(Api.Res r, String code) {
+        assertThat(r.status()).as("%s", r).isEqualTo(401);
+        assertThat(r.headers().get("content-type")).as("%s", r).contains("application/problem+json");
+        assertThat(r.json()).as("Problem Details body: %s", r).isNotNull();
+        assertThat(r.json().path("status").asInt()).isEqualTo(401);
+        assertThat(r.json().path("code").asString()).isEqualTo(code);
     }
 
     @Test
