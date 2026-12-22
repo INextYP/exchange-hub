@@ -321,4 +321,43 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(d.at("/externalResult/outcome").asString()).isEqualTo("SUCCEEDED");
         assertThat(emulator.executionCount(id)).isEqualTo(1);
     }
+
+    @Test
+    void sD05_15_applyFailureIsAnswered2xxRetriedThenQuarantined() {
+        // H15: stored means 2xx; the reprocessor retries with a growing pause, then quarantines - never an endless retry
+        setFaults("executionDelayMs", 600_000);
+        UUID id = createTask("CONTRACT-001");
+        pump();
+        assertThat(state(id)).isEqualTo("ACCEPTED");
+        var reprocessor = system.app().getBean(dev.exchangehub.app.inbound.InboundReprocessor.class);
+
+        // a: fails once, the reprocessor applies it - the result is not lost
+        system.inboundFaults.failApply(1);
+        Api.Res first = postInbound(resultMessage(UUID.randomUUID(), id, 2, "RESULT", "SUCCEEDED"), true);
+        assertThat(first.status()).as("stored means 2xx: %s", first).isEqualTo(200);
+        assertThat(first.at("/status").asString()).isEqualTo("RECEIVED");
+        assertThat(state(id)).isEqualTo("ACCEPTED");
+        system.clock.advance(Duration.ofMinutes(1));
+        reprocessor.runOnce();
+        assertThat(state(id)).as("applied by the reprocessor").isEqualTo("COMPLETED");
+        assertThat(system.appCount("select count(*) from processed_message where operation_key = ? and sequence = 2", id)).isEqualTo(1);
+
+        // b: keeps failing - after the attempt limit it goes to the operator quarantine and is not retried again
+        UUID other = createTask("CONTRACT-002");
+        pump();
+        system.inboundFaults.failApply(Integer.MAX_VALUE);
+        Api.Res again = postInbound(resultMessage(UUID.randomUUID(), other, 2, "RESULT", "SUCCEEDED"), true);
+        assertThat(again.status()).as("%s", again).isEqualTo(200);
+        for (int i = 0; i < 10; i++) {
+            system.clock.advance(Duration.ofMinutes(11)); // beyond the backoff cap
+            reprocessor.runOnce();
+        }
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'QUARANTINED' and quarantine_reason = 'PROCESSING_FAILED'")).isEqualTo(1);
+        assertThat(system.appCount("select max(process_attempts) from inbound_message where quarantine_reason = 'PROCESSING_FAILED'"))
+                .as("limit 5, counting the request attempt").isEqualTo(5);
+        assertThat(list(Api.as("operator1").get("/api/operator/quarantine").at("/items")))
+                .anySatisfy(q -> assertThat(q.get("reason").asString()).isEqualTo("PROCESSING_FAILED"));
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED'")).isZero();
+        assertThat(state(other)).isEqualTo("ACCEPTED");
+    }
 }

@@ -146,6 +146,7 @@ class InboundReceiver {
         }
         MessageParser.Parsed m = parsed.parsed();
         return joined.execute(s -> {
+            faults.at(InboundFaultInjector.Point.IN_APPLY);
             ApplyOutcome outcome = messages.apply(new ExternalMessage(m.messageId(), m.operationKey(), m.sequence(), m.kind(), m.outcome(),
                     m.resultCode(), m.message(), MessageSource.CALLBACK, inboundId, ACTOR));
             if (outcome == ApplyOutcome.UNKNOWN_OPERATION) {
