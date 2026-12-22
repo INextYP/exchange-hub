@@ -233,9 +233,10 @@ paths:
                 properties:
                   operations: { type: integer, format: int64 }
                   executions: { type: integer, format: int64 }
-                  operationsExecutedMoreThanOnce: { type: integer, format: int64, description: 'Always 0 by construction (primary key on executions.operation_key). Kept as a sanity guard for load tests; the meaningful check is executions vs operations and per-key executionCount.' }
+                  operationsExecutedMoreThanOnce: { type: integer, format: int64, description: 'Keys with more than one row in the append-only execution log (independent of the dedup guard). Must be 0; the emulator test suite proves the sensor reports duplicates when the guard is disabled.' }
                   submissions: { type: integer, format: int64 }
                   duplicateSubmissions: { type: integer, format: int64 }
+                  duplicatesSuppressed: { type: integer, format: int64, description: Sum of per-key duplicatesSuppressed. }
   /api/v1/admin/inject/garbage:
     post:
       tags: [admin]
@@ -326,9 +327,9 @@ webhooks:
             schema: { $ref: '#/components/schemas/ResultMessage' }
       responses:
         '200':
-          description: Received (applied, ignored or quarantined). Emulator stops redelivering.
+          description: 'Stored by the receiver (applied, ignored, duplicate, stale or quarantined). Emulator stops redelivering. Receivers must answer 2xx for every stored message (H07).'
         '401':
-          description: Signature rejected. Emulator stops redelivering this message (logged); the receiver recovers the result by polling status.
+          description: 'Signature rejected. Emulator stops redelivering this message (logged); the receiver recovers the result by polling status. The same applies to any other permanent 4xx except 408 and 429, which are retried with backoff.'
         '5XX':
           description: Receiver failure. Emulator redelivers with backoff.
 
@@ -466,11 +467,13 @@ components:
         executionDelayMs: { type: integer, minimum: 0, default: 1000 }
     ExecutionCount:
       type: object
-      required: [operationKey, executionCount, submissions]
+      required: [operationKey, executionCount, submissions, duplicatesSuppressed, statusRequests]
       properties:
         operationKey: { type: string, format: uuid }
-        executionCount: { type: integer, minimum: 0 }
+        executionCount: { type: integer, minimum: 0, description: 'Independent sensor - rows in the append-only execution log for this key (one row per actual execution side effect, no uniqueness), not the dedup guard. 0 or 1 when the guard works; the emulator test suite proves it reports 2 when the guard is disabled (spec section 6.2).' }
         submissions: { type: integer, minimum: 0, description: How many submit requests arrived for this key }
+        duplicatesSuppressed: { type: integer, minimum: 0, description: 'Repeats that arrived and were cut off - duplicate submits answered without execution plus execution attempts stopped by the guard. Shows that a repeat came and was suppressed, not that it never came.' }
+        statusRequests: { type: integer, minimum: 0, description: 'Status requests received for this key (single and batch).' }
         executedAt: { type: [string, 'null'], format: date-time }
     Problem:
       type: object
