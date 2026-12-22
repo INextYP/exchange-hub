@@ -34,7 +34,7 @@ T0: 2026-12-21T14:44:23+03:00 | Срок: 2026-12-24T14:44:23+03:00 (T0+72ч) | 
 
 ## Дальше
 
-1. PR4 `feat/dispatch-outbox` (D03, D05, D07): outbox через синхронный слушатель `TaskTransitioned`, SKIP LOCKED + аренда, классификаторы, пауза с джиттером, флаг внимания, запрос статуса перед повтором, опрос по таймауту; применение результатов статуса — через `ExternalMessages.apply` с `source=STATUS_CHECK`.
+1. PR4 https://github.com/INextYP/exchange-hub/pull/5 — диспетчер; ревью закрыто, H10–H12 учтены (единый `RowLocks` + структурный тест, барьер в S-RACE-4, общий признак «токен не принят» в health и `integration-status`). Проверено: быстрые 106, приёмочные 25/62, храповик OK. Ждёт руководителя (D03, D04, D05).
 2. Затем PR5 inbound (правило 2xx H07, `REQUIRES_NEW` для сырого/карантина), PR6 operator + reconciliation (история с `AuditEntry.details`, H09), PR7 web.
 
 ## Инциденты
