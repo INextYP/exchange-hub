@@ -12,7 +12,10 @@ create table operations (
     submissions    integer     not null default 1,
     next_sequence  integer     not null default 1,
     result_outcome text check (result_outcome in ('SUCCEEDED', 'FAILED')),
-    result_code    text
+    result_code    text,
+    -- per-key metrics (H07): repeats that arrived and were cut off, status requests received
+    duplicates_suppressed integer not null default 0,
+    status_requests       integer not null default 0
 );
 
 -- every attemptId seen per operation (submissions and status requests), in arrival order
@@ -26,14 +29,25 @@ create table operation_attempts (
 
 create index ix_op_attempts_key on operation_attempts (operation_key, id);
 
--- the independent execution fact: primary key = at most one execution per operation key (D03).
--- No foreign key on purpose: "forget operation" keeps the execution history for the independent counter.
+-- the dedup GUARD: primary key = at most one execution per operation key (D03). Not used as the counter (H07).
+-- No foreign key on purpose: "forget operation" keeps the recorded fact.
 create table executions (
     operation_key uuid primary key,
     executed_at   timestamptz not null,
     outcome       text        not null check (outcome in ('SUCCEEDED', 'FAILED')),
     result_code   text
 );
+
+-- the independent SENSOR (H07, D08): append-only, one row per actual execution side effect, no uniqueness on the
+-- key, so it can show a double execution even when the guard above is bypassed (test-only mode). Survives "forget".
+create table execution_log (
+    id            bigserial primary key,
+    operation_key uuid        not null,
+    attempt_id    uuid,                            -- last submit attempt known at that moment; null for seeded rows
+    executed_at   timestamptz not null
+);
+
+create index ix_execution_log_key on execution_log (operation_key, id);
 
 create table execution_queue (
     operation_key uuid primary key references operations (operation_key) on delete cascade,

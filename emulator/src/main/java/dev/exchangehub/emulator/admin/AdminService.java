@@ -42,15 +42,19 @@ public class AdminService {
         this.faults = faults;
     }
 
-    /** Counts come from the emulator's own tables; an unknown or forgotten key answers zeros, never 404. */
+    /** The independent sensor (execution_log) and per-key metrics; an unknown or forgotten key answers zeros, never 404. */
     public ObjectNode executionCount(UUID key) {
         ObjectNode n = mapper.createObjectNode();
         n.put("operationKey", key.toString());
-        n.put("executionCount", jdbc.sql("select count(*) from executions where operation_key = ?")
+        n.put("executionCount", jdbc.sql("select count(*) from execution_log where operation_key = ?")
                 .param(key).query(Long.class).single());
         n.put("submissions", jdbc.sql("select coalesce(sum(submissions), 0) from operations where operation_key = ?")
                 .param(key).query(Long.class).single());
-        Instant executedAt = jdbc.sql("select executed_at from executions where operation_key = ?").param(key)
+        n.put("duplicatesSuppressed", jdbc.sql("select coalesce(sum(duplicates_suppressed), 0) from operations where operation_key = ?")
+                .param(key).query(Long.class).single());
+        n.put("statusRequests", jdbc.sql("select coalesce(sum(status_requests), 0) from operations where operation_key = ?")
+                .param(key).query(Long.class).single());
+        Instant executedAt = jdbc.sql("select min(executed_at) as executed_at from execution_log where operation_key = ?").param(key)
                 .query((rs, i) -> Sql.instant(rs, "executed_at")).optional().orElse(null);
         if (executedAt == null) {
             n.putNull("executedAt");
@@ -63,11 +67,12 @@ public class AdminService {
     public ObjectNode stats() {
         ObjectNode n = mapper.createObjectNode();
         n.put("operations", scalar("select count(*) from operations"));
-        n.put("executions", scalar("select count(*) from executions"));
+        n.put("executions", scalar("select count(*) from execution_log"));
         n.put("operationsExecutedMoreThanOnce", scalar(
-                "select count(*) from (select operation_key from executions group by operation_key having count(*) > 1) t"));
+                "select count(*) from (select operation_key from execution_log group by operation_key having count(*) > 1) t"));
         n.put("submissions", scalar("select coalesce(sum(submissions), 0) from operations"));
         n.put("duplicateSubmissions", scalar("select coalesce(sum(submissions - 1), 0) from operations"));
+        n.put("duplicatesSuppressed", scalar("select coalesce(sum(duplicates_suppressed), 0) from operations"));
         return n;
     }
 
@@ -144,6 +149,8 @@ public class AdminService {
                     insert into executions (operation_key, executed_at, outcome, result_code) values (?, ?, ?, ?)
                     on conflict (operation_key) do nothing""")
                     .param(key).param(Sql.ts(executedAt)).param(outcome).param(code).update();
+            jdbc.sql("insert into execution_log (operation_key, attempt_id, executed_at) values (?, null, ?)")
+                    .param(key).param(Sql.ts(executedAt)).update();
             messages.create(key, 2, "RESULT", outcome, code, "seeded", executedAt, executedAt, "DELIVERED");
         }
         return 1;

@@ -1,6 +1,8 @@
 package dev.exchangehub.emulator.operations;
 
 import dev.exchangehub.emulator.common.ApiException;
+import dev.exchangehub.emulator.common.Dedup;
+import dev.exchangehub.emulator.common.OperationMetrics;
 import dev.exchangehub.emulator.common.Sql;
 import dev.exchangehub.emulator.delivery.OutboundMessages;
 import dev.exchangehub.emulator.execution.ExecutionService;
@@ -40,9 +42,12 @@ public class OperationService {
     private final FaultService faults;
     private final ExecutionService executions;
     private final OutboundMessages messages;
+    private final Dedup dedup;
+    private final OperationMetrics metrics;
 
     public OperationService(JdbcClient jdbc, PlatformTransactionManager tm, Clock clock, JsonMapper mapper,
-            PayloadCodec codec, FaultService faults, ExecutionService executions, OutboundMessages messages) {
+            PayloadCodec codec, FaultService faults, ExecutionService executions, OutboundMessages messages,
+            Dedup dedup, OperationMetrics metrics) {
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(tm);
         this.clock = clock;
@@ -51,6 +56,8 @@ public class OperationService {
         this.faults = faults;
         this.executions = executions;
         this.messages = messages;
+        this.dedup = dedup;
+        this.metrics = metrics;
     }
 
     /** 503 while unavailable; 429 with Retry-After: 5 for the next N requests. Nothing is processed then. */
@@ -126,6 +133,13 @@ public class OperationService {
         if (same.isEmpty()) {
             throw new ApiException(409, "OPERATION_KEY_CONFLICT", "operationKey already used with a different payload");
         }
+        if (dedup.enabled()) {
+            metrics.duplicateSuppressed(key); // answered without executing: the repeat arrived and was cut off
+        } else {
+            // test-only mode without the guard: the repeat is executed again
+            jdbc.sql("insert into execution_queue (operation_key, due_at) values (?, ?) on conflict do nothing")
+                    .param(key).param(Sql.ts(now.plusMillis(delay))).update();
+        }
         return submitAnswer(200, key, attemptId, (String) same.get()[0], true, (Instant) same.get()[1]);
     }
 
@@ -163,6 +177,7 @@ public class OperationService {
                 return null;
             }
             recordAttempt(key, attempt, "STATUS", clock.instant());
+            metrics.statusRequest(key);
             return statusOf(key);
         });
         if (n == null) {
@@ -199,6 +214,7 @@ public class OperationService {
             for (UUID key : keys) {
                 if (exists(key)) {
                     recordAttempt(key, attempt, "STATUS_BATCH", now);
+                    metrics.statusRequest(key);
                     known.add(statusOf(key));
                 } else {
                     unknown.add(key.toString());
@@ -235,7 +251,7 @@ public class OperationService {
                     }
                     return Boolean.TRUE;
                 }).single();
-        n.put("executionCount", jdbc.sql("select count(*) from executions where operation_key = ?")
+        n.put("executionCount", jdbc.sql("select count(*) from execution_log where operation_key = ?")
                 .param(key).query(Long.class).single());
         ArrayNode attempts = n.putArray("attemptIds");
         List<String> ids = new ArrayList<>(jdbc.sql("select attempt_id from operation_attempts where operation_key = ? order by id")

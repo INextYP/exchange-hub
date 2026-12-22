@@ -20,7 +20,11 @@ public record EmulatorProperties(
         Duration deliveryBackoffBase,
         Duration deliveryBackoffCap,
         Duration defaultExecutionDelay,
-        Duration deliveryTimeout) {
+        Duration deliveryTimeout,
+        Testing testing) {
+
+    /** Test-only switches. Deliberately absent from emulator.yml and from every API (see {@link Dedup}). */
+    public record Testing(boolean disableDedup) { }
 
     public static final int MIN_SECRET_LENGTH = 32;
 
@@ -44,6 +48,7 @@ public record EmulatorProperties(
         deliveryBackoffCap = deliveryBackoffCap == null ? Duration.ofSeconds(30) : deliveryBackoffCap;
         defaultExecutionDelay = defaultExecutionDelay == null ? Duration.ofSeconds(1) : defaultExecutionDelay;
         deliveryTimeout = deliveryTimeout == null ? Duration.ofSeconds(5) : deliveryTimeout;
+        testing = testing == null ? new Testing(false) : testing;
     }
 
     /** A claimed-in-flight delivery is retried after this lease (twice the call timeout covers a duplicate delivery). */
