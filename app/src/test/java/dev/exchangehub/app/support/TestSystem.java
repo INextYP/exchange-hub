@@ -279,6 +279,20 @@ public final class TestSystem {
         return count(emulatorDb, sql, args);
     }
 
+    /** First column of every row as text, for assertions on histories (attempt outcomes, kinds). */
+    public List<String> appStrings(String sql) {
+        try (Connection c = DriverManager.getConnection(appDb.url(), appDb.user(), appDb.password());
+             Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            List<String> out = new ArrayList<>();
+            while (rs.next()) {
+                out.add(rs.getString(1));
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
     public void appExecute(String sql) {
         try (Connection c = DriverManager.getConnection(appDb.url(), appDb.user(), appDb.password());
              Statement st = c.createStatement()) {

@@ -23,6 +23,7 @@ public final class TestFaults {
         private final AtomicInteger remaining = new AtomicInteger();
         private volatile CountDownLatch pauseAtClaim;
         private volatile CountDownLatch pausedSignal;
+        private final java.util.concurrent.atomic.AtomicBoolean claimPaused = new java.util.concurrent.atomic.AtomicBoolean();
 
         /** Crash the next {@code times} passes at {@code point}. */
         public void crashAt(Point point, int times) {
@@ -34,6 +35,7 @@ public final class TestFaults {
         public CountDownLatch pauseAfterClaim() {
             pausedSignal = new CountDownLatch(1);
             pauseAtClaim = new CountDownLatch(1);
+            claimPaused.set(false);
             return pausedSignal;
         }
 
@@ -55,7 +57,8 @@ public final class TestFaults {
         @Override
         public void at(Point point, UUID taskId) {
             CountDownLatch pause = pauseAtClaim;
-            if (point == Point.AFTER_CLAIM && pause != null) {
+            // only the first worker to claim is held; a second worker must be able to run meanwhile (lease takeover tests)
+            if (point == Point.AFTER_CLAIM && pause != null && claimPaused.compareAndSet(false, true)) {
                 pausedSignal.countDown();
                 try {
                     pause.await(10, TimeUnit.SECONDS);
