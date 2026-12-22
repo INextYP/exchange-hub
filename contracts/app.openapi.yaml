@@ -635,7 +635,7 @@ paths:
                     type: string
                     enum: [APPLIED, DUPLICATE, STALE, IGNORED_FINAL, RECORDED_DISCREPANCY, QUARANTINED]
         '401':
-          description: Invalid signature or timestamp (`INVALID_SIGNATURE`); the raw message is kept in quarantine.
+          description: 'Invalid signature, missing headers or X-Timestamp outside +-300 s (`INVALID_SIGNATURE`). Checked before any processing; the message is NOT stored (H14) - only counted (`inbound.signature.rejected`) and logged without the body.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -812,7 +812,7 @@ components:
         actor: { type: string }
     InboundDecision:
       type: string
-      enum: [APPLIED, DUPLICATE, STALE, IGNORED_FINAL, RECORDED_DISCREPANCY, QUARANTINED, INVALID_SIGNATURE]
+      enum: [APPLIED, DUPLICATE, STALE, IGNORED_FINAL, RECORDED_DISCREPANCY, QUARANTINED]
     InboundMessage:
       type: object
       required: [id, receivedAt, rawBody, signatureValid, decision]
@@ -854,6 +854,14 @@ components:
         lastRejectedAt: { type: [string, 'null'], format: date-time }
         lastHttpStatus: { type: [integer, 'null'] }
         waitingTasks: { type: integer, minimum: 0, description: Tasks whose last attempt failed with a configuration error and that keep retrying. }
+        inboundSignatureRejections:
+          type: object
+          required: [total]
+          description: 'Inbound messages rejected for a bad signature or timestamp since the app started (not stored, H14).'
+          properties:
+            total: { type: integer, format: int64, minimum: 0 }
+            lastAt: { type: [string, 'null'], format: date-time }
+            lastReason: { type: [string, 'null'], enum: [signature, window, missing, null] }
     AuditPage:
       type: object
       required: [items, page, size, totalElements, totalPages]
@@ -919,7 +927,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         receivedAt: { type: string, format: date-time }
-        reason: { type: string, enum: [UNPARSEABLE, INVALID_SIGNATURE, UNKNOWN_OPERATION, SCHEMA_VIOLATION, PAYLOAD_TOO_LARGE] }
+        reason: { type: string, enum: [UNPARSEABLE, UNKNOWN_OPERATION, SCHEMA_VIOLATION, PAYLOAD_TOO_LARGE] }
         detail: { type: [string, 'null'] }
         rawBody: { type: string }
         headers: { type: object, additionalProperties: { type: string } }
