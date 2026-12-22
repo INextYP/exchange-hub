@@ -52,18 +52,21 @@ public class SignatureRejections {
         return new Snapshot(total.get(), l == null ? null : l.at(), l == null ? null : l.reason());
     }
 
-    /** Test hook: starts a test from a zero count. The Micrometer counter is cumulative and not reset. */
+    /**
+     * Test hook, not for production code: starts a test from a zero count. The Micrometer counter is cumulative and not
+     * reset. Public only because the acceptance tests live in another package.
+     */
     public void clear() {
         total.set(0);
         last.set(null);
     }
 
-    /** The values come from the request: no line breaks or control characters in the log, at most 40 characters. */
+    /** The values come from the request: no line breaks, Unicode line or paragraph separators or control characters (\p{C}, includes U+0085) in the log, at most 40 characters. */
     private static String clean(String v) {
         if (v == null) {
             return "-";
         }
-        String c = v.replaceAll("\\p{Cntrl}", "?");
+        String c = v.replaceAll("[\\p{C}\\u2028\\u2029]", "?");
         return c.length() > 40 ? c.substring(0, 40) : c;
     }
 }

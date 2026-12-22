@@ -48,7 +48,16 @@ final class SignatureVerifier {
         if (!signatureOk) {
             return Result.BAD_SIGNATURE;
         }
-        return Math.abs(at.getEpochSecond() - ts) <= windowSeconds ? Result.VALID : Result.OUT_OF_WINDOW;
+        return withinWindow(at.getEpochSecond(), ts) ? Result.VALID : Result.OUT_OF_WINDOW;
+    }
+
+    /** No overflow for extreme timestamps ({@code Long.MIN_VALUE}): a difference that does not fit in a long is outside the window. */
+    private boolean withinWindow(long now, long ts) {
+        try {
+            return Math.absExact(Math.subtractExact(now, ts)) <= windowSeconds;
+        } catch (ArithmeticException e) {
+            return false;
+        }
     }
 
     private boolean signatureMatches(byte[] body, String timestamp, String signature) {

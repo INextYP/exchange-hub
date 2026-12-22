@@ -70,10 +70,19 @@ class SignatureVerifierTest {
 
     @Test
     void theWindowIsMeasuredAgainstTheGivenInstantNotTheCurrentTime() throws Exception {
-        // background reprocessing passes the row's received_at (spec 7.5)
+        // the verifier is pure: the window is measured from whatever instant the caller passes
         String ts = Long.toString(NOW.getEpochSecond());
         String sig = sign(ts, body);
         assertThat(verifier.verify(body, ts, sig, NOW.plusSeconds(3600))).isEqualTo(SignatureVerifier.Result.OUT_OF_WINDOW);
         assertThat(verifier.verify(body, ts, sig, NOW.plusSeconds(10))).isEqualTo(SignatureVerifier.Result.VALID);
+    }
+
+    @Test
+    void extremeTimestampsAreOutOfTheWindowWithoutOverflow() throws Exception {
+        for (String ts : new String[] {Long.toString(Long.MIN_VALUE), Long.toString(Long.MAX_VALUE), Long.toString(Long.MIN_VALUE / 2 - 1), "-1"}) {
+            assertThat(verifier.verify(body, ts, sign(ts, body), NOW)).as(ts).isEqualTo(SignatureVerifier.Result.OUT_OF_WINDOW);
+        }
+        assertThat(verifier.verify(body, "9223372036854775808", sign("9223372036854775808", body), NOW)).as("beyond the long range")
+                .isEqualTo(SignatureVerifier.Result.MISSING_HEADERS);
     }
 }
