@@ -1,6 +1,7 @@
 package dev.exchangehub.app.common;
 
 import java.time.Clock;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -23,5 +24,11 @@ public class TimeConfig {
     @ConditionalOnMissingBean(RandomSource.class)
     RandomSource randomSource() {
         return () -> ThreadLocalRandom.current().nextDouble();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(IdGenerator.class)
+    IdGenerator idGenerator() {
+        return UUID::randomUUID;
     }
 }
