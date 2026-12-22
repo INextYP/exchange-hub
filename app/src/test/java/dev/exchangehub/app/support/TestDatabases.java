@@ -26,6 +26,11 @@ public final class TestDatabases {
 
     private TestDatabases() { }
 
+    /** A separate, freshly created database for tests that start their own application context. */
+    public static synchronized Db named(String name) {
+        return database(name);
+    }
+
     public static synchronized Db app() {
         return database(APP_DB);
     }

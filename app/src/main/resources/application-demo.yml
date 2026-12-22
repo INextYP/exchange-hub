@@ -1,0 +1,6 @@
+# Demo profile (H08): demo users, demo scenarios and DEMO-ONLY secrets are allowed. Never use outside a demo.
+exchange-hub:
+  identity:
+    seed-demo-users: true
+  demo:
+    enabled: true

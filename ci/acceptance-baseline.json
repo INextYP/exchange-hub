@@ -1,9 +1,20 @@
 {
   "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
-  "green": 3,
+  "green": 14,
   "tests": [
+    "AccessControlAcceptanceTest.sSec1_initiatorCannotSeeSomeoneElsesTask",
+    "AccessControlAcceptanceTest.sSec2_rolesDoNotMix",
+    "AccessControlAcceptanceTest.sSec3_anonymousGets401ProblemDetails",
+    "AccessControlAcceptanceTest.sSec4_mutatingRequestWithoutCsrfTokenIsRejected",
+    "AccessControlAcceptanceTest.sSec6_badCredentialsAre401AndAudited",
     "AuditAcceptanceTest.sAud2_auditLogIsAppendOnlyAtDatabaseLevel",
     "EmulatorAcceptanceTest.sD08_1_everyFaultIsSwitchableAndPersistsAcrossEmulatorRestart",
-    "EmulatorAcceptanceTest.sD08_3_emulatorApisRejectMissingOrWrongTokensWithTheirOwnProblemCode"
+    "EmulatorAcceptanceTest.sD08_3_emulatorApisRejectMissingOrWrongTokensWithTheirOwnProblemCode",
+    "IdempotencyAcceptanceTest.sD01_2_sameKeyDifferentContentIsRejectedWith422",
+    "IdempotencyAcceptanceTest.sD01_2b_normalizedContentCountsAsSame",
+    "IdempotencyAcceptanceTest.sD01_3_newFormWithSameContentCreatesANewTaskAndReturnsSimilarHint",
+    "IdempotencyAcceptanceTest.sD01_4_similarCheckBeforeSubmitIsAHintOnly",
+    "IdempotencyAcceptanceTest.sD01_5_similarHintWindowIs30Minutes",
+    "IdempotencyAcceptanceTest.sD01_6_otherInitiatorsTasksAreNeverSuggested"
   ]
 }

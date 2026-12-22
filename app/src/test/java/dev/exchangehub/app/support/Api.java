@@ -64,6 +64,20 @@ public final class Api {
         return post("/api/auth/login", Map.of("username", username, "password", password));
     }
 
+    /** Current value of the XSRF-TOKEN cookie, or null. */
+    public String csrfCookie() {
+        return csrfToken();
+    }
+
+    /** POST with an arbitrary content type (for negative tests). */
+    public Res postRaw(String path, String body, String contentType, Map<String, String> headers) {
+        return send(HttpRequest.newBuilder(uri(path)).POST(HttpRequest.BodyPublishers.ofString(body)).header("Content-Type", contentType), headers);
+    }
+
+    public Res delete(String path) {
+        return send(HttpRequest.newBuilder(uri(path)).DELETE(), Map.of());
+    }
+
     /** Stop sending the CSRF header (to test CSRF protection). */
     public Api withoutCsrf() {
         this.sendCsrf = false;
@@ -87,7 +101,7 @@ public final class Api {
     }
 
     private Res send(HttpRequest.Builder b, Map<String, String> headers) {
-        headers.forEach(b::header);
+        headers.forEach(b::setHeader);
         if (sendCsrf) {
             String token = csrfToken();
             if (token != null) {

@@ -105,3 +105,41 @@ jobs:
           # PR → the target branch; push to main / manual run → origin/main (fails closed if the ref is missing)
           BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
         run: node tools/ci/acceptance-ratchet.mjs --results acceptance-junit --base-ref "$BASE_REF"
+
+  # H08: `docker compose up` from a clean clone must come up with no setup (demo profile), and the same
+  # images must refuse to start with the DEMO-ONLY secrets once the demo profile is off.
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start from the clean checkout
+        run: docker compose up --build --detach --wait --wait-timeout 600
+      - name: Smoke check (health, demo login, demo warning)
+        run: |
+          set -euo pipefail
+          curl -fsS http://localhost:8080/actuator/health
+          curl -fsS http://localhost:8081/actuator/health
+          jar=$(mktemp)
+          curl -fsS -c "$jar" -b "$jar" http://localhost:8080/api/auth/csrf > /dev/null
+          token=$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$jar")
+          curl -fsS -c "$jar" -b "$jar" -H "X-XSRF-TOKEN: $token" -H 'Content-Type: application/json' \
+            -d '{"username":"initiator1","password":"demo-initiator1"}' http://localhost:8080/api/auth/login
+          curl -fsS -b "$jar" http://localhost:8080/api/auth/me | grep -q '"initiator1"'
+          docker compose logs app | grep -q 'DEMO MODE'
+          docker compose logs emulator | grep -q 'DEMO MODE'
+      - name: Without the demo profile the DEMO-ONLY secrets are refused
+        run: |
+          set -uo pipefail
+          for svc in app emulator; do
+            if out=$(docker compose run --rm --no-deps -e SPRING_PROFILES_ACTIVE=default "$svc" 2>&1); then
+              echo "$svc started without the demo profile"; exit 1
+            fi
+            echo "$out" | grep -q 'DEMO-ONLY' || { echo "$out" | tail -40; echo "$svc failed for another reason"; exit 1; }
+          done
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color | tail -300
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes
