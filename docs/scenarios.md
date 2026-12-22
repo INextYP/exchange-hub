@@ -69,6 +69,7 @@
 | S-D06-2 | задание `ACCEPTED` (исполнение отложено) | закрыть с причиной; часы вперёд, обмен | результат пришёл → `CLOSED_MANUALLY` + `discrepancy`, `externalVerdict=RESULT_RECEIVED`; `KEEP_CLOSED` → `422 KEEP_CLOSED_NOT_ALLOWED`; `ACCEPT_EXTERNAL_RESULT` → `COMPLETED`, в отчёте с `confirmedAfterManualClose=true` |
 | S-D06-3 | эмулятор недоступен, задание закрыто вручную | сбой снят, обмен | запрос статуса → `404` → `externalVerdict=NOT_FOUND`; `executionCount=0`; запросы статуса прекратились |
 | S-D06-4 | задание `ACCEPTED` закрыто, результат `FAILED` получен | `KEEP_CLOSED` с комментарием | `200`, флаг снят, состояние `CLOSED_MANUALLY` |
+| S-D06-5 | задание `ACCEPTED`, исполнение 60 с | закрыть вручную (T13); часы +2 мин — эмулятор доставляет `RESULT` push-ом | `processed_message` для `sequence = 2` с источником `CALLBACK`; `CLOSED_MANUALLY`, флаг расхождения поднят, внешний результат `SUCCEEDED`; исполнений 1 (H13) |
 
 ## D07 — сохранность, сверка (`DurabilityAcceptanceTest`, `ReconciliationAcceptanceTest`)
 

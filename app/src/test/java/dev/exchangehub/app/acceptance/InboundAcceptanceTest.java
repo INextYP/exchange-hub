@@ -152,6 +152,9 @@ class InboundAcceptanceTest extends AcceptanceTest {
         pump();
         assertThat(state(id)).isEqualTo("ACCEPTED");
         long versionBefore = details(id).at("/task/version").asLong();
+        // the emulator already pushed PROGRESS (sequence 1) during pump(): compare before/after, not with zero
+        long processedBefore = system.appCount("select count(*) from processed_message");
+        long storedBefore = system.appCount("select count(*) from inbound_message");
 
         Api.Res forgedResult = postInbound(resultMessage(UUID.randomUUID(), id, 2, "RESULT", "SUCCEEDED"), false);
         Api.Res forgedGarbage = postInbound("{ this is not json", false);
@@ -163,9 +166,10 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(forgedGarbage.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
         assertThat(state(id)).as("a forged result never changes the task").isEqualTo("ACCEPTED");
         assertThat(details(id).at("/task/version").asLong()).isEqualTo(versionBefore);
-        assertThat(system.appCount("select count(*) from processed_message")).as("nothing reached the apply step").isZero();
+        assertThat(system.appCount("select count(*) from processed_message")).as("nothing reached the apply step")
+                .isEqualTo(processedBefore);
         assertThat(system.appCount("select count(*) from inbound_message"))
-                .as("forged requests are not stored (H14), only counted").isZero();
+                .as("forged requests are not stored (H14), only counted").isEqualTo(storedBefore);
         assertThat(rejections().at("/total").asLong()).isEqualTo(2);
         assertThat(rejections().at("/lastReason").asString()).isEqualTo("signature");
         assertThat(system.appCount("select count(*) from inbound_message where quarantine_reason = 'UNPARSEABLE'"))
@@ -180,6 +184,7 @@ class InboundAcceptanceTest extends AcceptanceTest {
         pump();
         long now = now().getEpochSecond();
         String body = resultMessage(UUID.randomUUID(), id, 2, "RESULT", "SUCCEEDED");
+        long processedBefore = system.appCount("select count(*) from processed_message"); // PROGRESS already pushed
 
         long rejectedBefore = rejections().at("/total").asLong();
         Api.Res tooOld = postInboundAt(body, now - 301);
@@ -191,7 +196,7 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(tooOld.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
         assertThat(fromTheFuture.status()).as("%s", fromTheFuture).isEqualTo(401);
         assertThat(state(id)).isEqualTo("ACCEPTED");
-        assertThat(system.appCount("select count(*) from processed_message")).isZero();
+        assertThat(system.appCount("select count(*) from processed_message")).isEqualTo(processedBefore);
 
         Api.Res onTheEdge = postInboundAt(body, now - 300);
         assertThat(onTheEdge.status()).as("inside the window: %s", onTheEdge).isEqualTo(200);
@@ -256,5 +261,29 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(system.appCount("select count(*) from processed_message where operation_key = ? and sequence = 2 and source = 'CALLBACK'", id))
                 .as("it arrived by push redelivery, not by the status check").isEqualTo(1);
         assertThat(system.appCount("select count(*) from inbound_message where decision = 'INVALID_SIGNATURE'")).isZero();
+    }
+
+    @Test
+    void sD06_5_aResultPushedAfterAManualCloseRaisesTheDiscrepancyFlag() {
+        // H13.5: the push path, end to end - the real emulator delivers the result over HTTP after the task was closed.
+        // The operator close endpoint arrives in PR6, so the close goes through the state machine (the same transition T13).
+        setFaults("executionDelayMs", 60_000);
+        UUID id = createTask("CONTRACT-001");
+        pump();
+        assertThat(state(id)).isEqualTo("ACCEPTED");
+        system.app().getBean(dev.exchangehub.app.tasks.TaskStateMachine.class).fire(id,
+                dev.exchangehub.app.tasks.TaskTransition.CLOSED_BY_OPERATOR,
+                dev.exchangehub.app.tasks.TransitionRequest.by("operator1").reason("Долго нет результата, снимаем с очереди"));
+        assertThat(state(id)).isEqualTo("CLOSED_MANUALLY");
+
+        advance(Duration.ofMinutes(2)); // the emulator executes and pushes RESULT (sequence 2)
+
+        assertThat(system.appCount("select count(*) from processed_message where operation_key = ? and sequence = 2 and source = 'CALLBACK'", id))
+                .as("the result arrived by push, not by a status check").isEqualTo(1);
+        JsonNode d = details(id);
+        assertThat(d.at("/task/state").asString()).as("a late result never reopens a closed task (D06)").isEqualTo("CLOSED_MANUALLY");
+        assertThat(d.at("/task/discrepancy").asBoolean()).as("discrepancy raised by the pushed result").isTrue();
+        assertThat(d.at("/externalResult/outcome").asString()).isEqualTo("SUCCEEDED");
+        assertThat(emulator.executionCount(id)).isEqualTo(1);
     }
 }
