@@ -50,7 +50,7 @@ exchange-hub:
     attention-after: 15m
     result-timeout: 10m
   identity:
-    seed-demo-users: ${SEED_DEMO_USERS:true}
+    seed-demo-users: false
   idempotency:
     similar-window: 30m
   demo:

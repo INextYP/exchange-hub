@@ -12,11 +12,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
- * Seeds the demo users (spec §2) when they are missing. Passwords are demo-only: {@code demo-<username>} (README).
+ * Seeds the demo users (spec §2) when they are missing; off by default (H08), on in the {@code demo} profile. Passwords are demo-only: {@code demo-<username>}.
  * Switch off with {@code exchange-hub.identity.seed-demo-users=false}.
  */
 @Component
-@ConditionalOnProperty(name = "exchange-hub.identity.seed-demo-users", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "exchange-hub.identity.seed-demo-users", havingValue = "true")
 class DemoUserSeeder implements ApplicationRunner {
 
     private record Demo(String username, String displayName, String role) { }
