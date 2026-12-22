@@ -31,11 +31,13 @@ class InboundAcceptanceTest extends AcceptanceTest {
                 Map.of("comment", "Мусор от эмулятора, демонстрация"));
         assertThat(resolved.status()).as("%s", resolved).isEqualTo(200);
         assertThat(list(operator.get("/api/operator/quarantine").at("/items"))).isEmpty();
-        assertThat(operator.get("/api/operator/queue").at("/quarantineOpen").asLong()).isZero();
+        Api.Res queue = operator.get("/api/operator/queue");
+        assertThat(queue.status()).as("the operator queue exists (PR6): %s", queue).isEqualTo(200);
+        assertThat(queue.at("/quarantineOpen").asLong()).isZero();
     }
 
     @Test
-    void sD05_5_invalidSignatureIsQuarantinedAndDoesNotBlockTheRealMessage() {
+    void sD05_5_invalidSignatureIsRejectedUnstoredAndDoesNotBlockTheRealMessage() {
         setFaults("executionDelayMs", 600_000);
         UUID id = createTask("CONTRACT-001");
         pump();
@@ -232,6 +234,38 @@ class InboundAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
+    void sSec11_aForgedBodyAbove64KbIsRejectedWith401AndNothingIsStored() {
+        // H14: the signature is judged before the size limit, so a forgery is never quarantined as PAYLOAD_TOO_LARGE
+        String body = "{\"padding\":\"" + "x".repeat(100 * 1024) + "\"}";
+
+        Api.Res r = postInbound(body, false);
+
+        assertThat(r.status()).as("%s", r.status()).isEqualTo(401);
+        assertThat(r.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
+        assertThat(system.appCount("select count(*) from inbound_message")).isZero();
+        assertThat(rejections().at("/lastReason").asString()).isEqualTo("signature");
+    }
+
+    @Test
+    void sSec12_missingSignatureOrTimestampHeaderIs401AndCountedAsMissing() {
+        String body = resultMessage(UUID.randomUUID(), UUID.randomUUID(), 1, "PROGRESS", null);
+        String ts = Long.toString(now().getEpochSecond());
+
+        Api.Res none = Api.anonymous().withoutCsrf().post("/api/inbound/results", body, Map.of());
+        assertThat(none.status()).as("%s", none).isEqualTo(401);
+        assertThat(none.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
+        assertThat(rejections().at("/lastReason").asString()).isEqualTo("missing");
+
+        Api.Res noSignature = Api.anonymous().withoutCsrf().post("/api/inbound/results", body, Map.of("X-Timestamp", ts));
+        Api.Res noTimestamp = Api.anonymous().withoutCsrf().post("/api/inbound/results", body, Map.of("X-Signature", sign(ts, body)));
+        assertThat(noSignature.status()).isEqualTo(401);
+        assertThat(noTimestamp.status()).isEqualTo(401);
+        assertThat(rejections().at("/total").asLong()).isEqualTo(3);
+        assertThat(rejections().at("/lastReason").asString()).isEqualTo("missing");
+        assertThat(system.appCount("select count(*) from inbound_message")).isZero();
+    }
+
+    @Test
     void sD05_14_appDownForTenMinutesThenResultsStillArrive() {
         // H14.3: X-Timestamp is the send time of each attempt; the emulator re-signs every redelivery, so after an outage
         // longer than the 300 s window the redeliveries are inside the window again. No sleep: the MutableClock is advanced.
@@ -260,13 +294,14 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(emulator.executionCount(id)).isEqualTo(1);
         assertThat(system.appCount("select count(*) from processed_message where operation_key = ? and sequence = 2 and source = 'CALLBACK'", id))
                 .as("it arrived by push redelivery, not by the status check").isEqualTo(1);
-        assertThat(system.appCount("select count(*) from inbound_message where decision = 'INVALID_SIGNATURE'")).isZero();
+        assertThat(rejections().at("/total").asLong()).as("no redelivery was refused: the fresh timestamp is inside the window").isZero();
     }
 
     @Test
     void sD06_5_aResultPushedAfterAManualCloseRaisesTheDiscrepancyFlag() {
         // H13.5: the push path, end to end - the real emulator delivers the result over HTTP after the task was closed.
         // The operator close endpoint arrives in PR6, so the close goes through the state machine (the same transition T13).
+        // TODO(PR6): close via POST /api/operator/tasks/{id}/close once it exists
         setFaults("executionDelayMs", 60_000);
         UUID id = createTask("CONTRACT-001");
         pump();
