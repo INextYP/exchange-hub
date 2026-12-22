@@ -102,4 +102,21 @@ class AccessControlAcceptanceTest extends AcceptanceTest {
             assertThat(Api.as("supervisor1").get(path).status()).as("supervisor on %s", path).isEqualTo(200);
         }
     }
+
+    @Test
+    void sSec14_supervisorCannotReadOperatorOnlyRoutes() {
+        UUID id = createTask("CONTRACT-001");
+        Api supervisor = Api.as("supervisor1");
+
+        for (String path : List.of("/api/operator/queue", "/api/operator/quarantine")) {
+            Api.Res r = supervisor.get(path);
+            assertThat(r.status()).as("supervisor on %s: %s", path, r).isEqualTo(403);
+            assertThat(r.at("/code").asString()).isEqualTo("FORBIDDEN");
+            assertThat(Api.as("operator1").get(path).status()).as("operator on %s", path).isEqualTo(200);
+            assertThat(Api.as("initiator1").get(path).status()).as("initiator on %s", path).isEqualTo(403);
+        }
+        for (String path : List.of("/api/operator/tasks/" + id, "/api/operator/integration-status")) {
+            assertThat(supervisor.get(path).status()).as("supervisor keeps read access to %s", path).isEqualTo(200);
+        }
+    }
 }
