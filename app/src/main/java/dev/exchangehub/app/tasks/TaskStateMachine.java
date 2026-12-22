@@ -2,6 +2,7 @@ package dev.exchangehub.app.tasks;
 
 import dev.exchangehub.app.audit.AuditEntry;
 import dev.exchangehub.app.audit.AuditLog;
+import dev.exchangehub.app.audit.AuditRecord;
 import dev.exchangehub.app.common.ApiException;
 import dev.exchangehub.app.tasks.internal.TaskRepository;
 import java.time.Clock;
@@ -100,6 +101,7 @@ public class TaskStateMachine {
         Instant now = clock.instant();
         TaskState to = transition.fixedTarget() != null ? transition.fixedTarget() : t.state();
         Map<String, Object> c = new LinkedHashMap<>();
+        Map<String, Object> cleared = null;
 
         switch (transition) {
             case SUBMIT_ACCEPTED, ACCEPTANCE_CONFIRMED, PROGRESS_ACCEPTED -> {
@@ -140,6 +142,10 @@ public class TaskStateMachine {
                 c.put("closed_at", TaskRepository.ts(now));
                 c.put("external_verdict", ExternalVerdict.UNKNOWN.name());
                 clearAttention(c);
+                if (t.discrepancy()) {
+                    c.put("discrepancy", false); // H09: the close with a reason is the operator's decision
+                    cleared = whyDiscrepancyWasRaised(taskId);
+                }
             }
             case EXTERNAL_RESULT_ACCEPTED -> {
                 requireStoredExternalResult(t);
@@ -213,11 +219,34 @@ public class TaskStateMachine {
         if (after.discrepancy() != t.discrepancy()) {
             details.put("discrepancy", after.discrepancy());
         }
+        if (cleared != null) {
+            details.put("discrepancyCleared", cleared);
+        }
         audit.record(AuditEntry.of(rq.actor, transition.name()).withTask(taskId)
                 .withStates(t.state().name(), after.state().name()).withReason(rq.reason)
                 .withAttempt(rq.attemptId).withMessage(rq.messageId).withDetails(details));
         events.publishEvent(new TaskTransitioned(transition, t.state(), after.state(), after, rq.actor, now));
         return after;
+    }
+
+    /** The audit entry that raised the flag (latest one that set {@code discrepancy=true}), so clearing leaves a trace. */
+    private Map<String, Object> whyDiscrepancyWasRaised(UUID taskId) {
+        List<AuditRecord> trail = audit.forTask(taskId);
+        for (int i = trail.size() - 1; i >= 0; i--) {
+            AuditRecord r = trail.get(i);
+            if (r.details() != null && Boolean.TRUE.equals(r.details().get("discrepancy"))) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("auditId", r.id());
+                m.put("action", r.action());
+                m.put("at", r.at().toString());
+                m.put("actor", r.actor());
+                m.put("reason", r.reason());
+                return m;
+            }
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("action", "UNKNOWN"); // flag without a recorded cause (e.g. seeded data): still say it was cleared
+        return m;
     }
 
     private static void requireStoredExternalResult(Task t) {

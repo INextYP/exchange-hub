@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class AuditLog {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String COLUMNS = "id, at, actor, action, task_id, from_state, to_state, reason, attempt_id, message_id";
+    private static final String COLUMNS = "id, at, actor, action, task_id, from_state, to_state, reason, attempt_id, message_id, details::text as details";
 
     private final JdbcClient jdbc;
     private final Clock clock;
@@ -91,6 +91,12 @@ public class AuditLog {
     private static AuditRecord map(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new AuditRecord(rs.getLong("id"), rs.getObject("at", OffsetDateTime.class).toInstant(), rs.getString("actor"),
                 rs.getString("action"), rs.getObject("task_id", UUID.class), rs.getString("from_state"), rs.getString("to_state"),
-                rs.getString("reason"), rs.getObject("attempt_id", UUID.class), rs.getObject("message_id", UUID.class));
+                rs.getString("reason"), rs.getObject("attempt_id", UUID.class), rs.getObject("message_id", UUID.class),
+                details(rs.getString("details")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> details(String json) {
+        return json == null ? null : JSON.readValue(json, Map.class);
     }
 }
