@@ -91,6 +91,7 @@
 | S-SEC-4 | вошёл | изменяющий запрос без `X-XSRF-TOKEN` | `403` |
 | S-SEC-5 | — | supervisor1 карточка задания | `200`, `allowedActions` пуст |
 | S-SEC-6 | — | неверный пароль | `401` `BAD_CREDENTIALS`; в аудите неуспешный вход |
+| S-SEC-7 | задание есть | `GET` карточки оператора и `integration-status` инициатором, без входа, оператором, руководителем | 403 `FORBIDDEN`; 401 `UNAUTHENTICATED` (Problem Details); 200; 200 (H11) |
 
 ## Гонки (`ConcurrencyAcceptanceTest`)
 
