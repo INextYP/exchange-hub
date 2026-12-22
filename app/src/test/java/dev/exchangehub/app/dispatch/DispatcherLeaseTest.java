@@ -23,7 +23,7 @@ class DispatcherLeaseTest {
     void setUp() {
         s = new DispatchTestSupport();
         emulator = EmulatorProbe.get();
-        emulator.resetFaults();
+        emulator.setFaults(java.util.Map.of("executionDelayMs", 0)); // run executions at once, no other fault
     }
 
     @Test

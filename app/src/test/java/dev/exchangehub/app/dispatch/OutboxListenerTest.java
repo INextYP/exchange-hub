@@ -42,7 +42,9 @@ class OutboxListenerTest {
 
         s.tx.executeWithoutResult(status -> {
             s.machine.create(s.newTask(id)).orElseThrow();
-            assertThat(s.outbox("task_id = ?", id)).as("visible inside the transaction").isEqualTo(1);
+            assertThat(s.system.app().getBean(org.springframework.jdbc.core.simple.JdbcClient.class)
+                    .sql("select count(*) from dispatch_outbox where task_id = :t").param("t", id).query(Long.class).single())
+                    .as("visible inside the transaction").isEqualTo(1);
             status.setRollbackOnly();
         });
 
