@@ -30,7 +30,8 @@ public class TaskQueries {
      * "Accepted by the external system" ({@code ACCEPTED}) is not a result and appears nowhere here.
      */
     public record CompletionReport(Instant from, Instant to, long completedTotal, Map<String, Long> byOperationType,
-                                   long closedManuallyUnconfirmed, long closedManuallyAwaitingResolution, List<ReportItem> items) { }
+                                   long closedManuallyUnconfirmed, long closedManuallyAwaitingResolution, List<ReportItem> items,
+                                   boolean itemsTruncated) { }
 
     static final int REPORT_ITEMS = 500;
 
@@ -75,10 +76,10 @@ public class TaskQueries {
         return new ProblemPage(items, page, size, total);
     }
 
-    /** Both ends inclusive. COMPLETED is dated by {@code completed_at} (the time the result was received), closed tasks by {@code closed_at}. */
+    /** The period is half-open, [from, to): reports back to back never count a task twice. Items: the newest {@value #REPORT_ITEMS}, oldest first within them; {@code itemsTruncated} says that older ones were left out (the totals are complete). COMPLETED is dated by {@code completed_at} (the time the result was received), closed tasks by {@code closed_at}. */
     @Transactional(readOnly = true)
     public CompletionReport completion(Instant from, Instant to) {
-        String completed = "t.state = 'COMPLETED' and t.result_outcome = 'SUCCEEDED' and t.completed_at between :from and :to";
+        String completed = "t.state = 'COMPLETED' and t.result_outcome = 'SUCCEEDED' and t.completed_at >= :from and t.completed_at < :to";
         Map<String, Long> byType = new java.util.LinkedHashMap<>();
         long total = 0;
         for (var e : jdbc.sql("select t.operation_type, count(*) as n from tasks t where " + completed + " group by t.operation_type order by 1")
@@ -87,16 +88,19 @@ public class TaskQueries {
             total += e.getValue();
         }
         List<ReportItem> items = jdbc.sql("select t.*, u.username as initiator_name from tasks t join users u on u.id = t.initiator_id where "
-                        + completed + " order by t.completed_at, t.id limit " + REPORT_ITEMS)
+                        + completed + " order by t.completed_at desc, t.id desc limit " + (REPORT_ITEMS + 1))
                 .param("from", ts(from)).param("to", ts(to))
                 .query((rs, i) -> TaskRepository.map(rs, i)).list().stream()
                 .map(t -> new ReportItem(t.id(), t.operationType(), t.reference(), t.initiator(), t.completedAt(), t.resultCode(),
-                        t.confirmedAfterManualClose())).toList();
-        String closed = "t.state = 'CLOSED_MANUALLY' and t.closed_at between :from and :to and ";
+                        t.confirmedAfterManualClose())).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        boolean truncated = items.size() > REPORT_ITEMS;
+        items = new ArrayList<>(items.subList(0, Math.min(items.size(), REPORT_ITEMS)));
+        java.util.Collections.reverse(items);
+        String closed = "t.state = 'CLOSED_MANUALLY' and t.closed_at >= :from and t.closed_at < :to and ";
         long awaiting = jdbc.sql("select count(*) from tasks t where " + closed + "t.discrepancy and t.external_result_outcome is not null")
                 .param("from", ts(from)).param("to", ts(to)).query(Long.class).single();
         long unconfirmed = jdbc.sql("select count(*) from tasks t where " + closed + "not (t.discrepancy and t.external_result_outcome is not null)")
                 .param("from", ts(from)).param("to", ts(to)).query(Long.class).single();
-        return new CompletionReport(from, to, total, byType, unconfirmed, awaiting, items);
+        return new CompletionReport(from, to, total, byType, unconfirmed, awaiting, items, truncated);
     }
 }

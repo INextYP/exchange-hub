@@ -103,4 +103,36 @@ class TaskQueriesTest {
         s.machine.fire(rejected, TaskTransition.REJECTION_ACKNOWLEDGED_BY_OPERATOR, TransitionRequest.by("operator1").reason("reviewed in the test"));
         assertThat(queries.problems(ProblemKind.REJECTED, now, TIMEOUT, 0, 50).items()).isEmpty();
     }
+
+    @Test
+    void thePeriodIsHalfOpenSoBackToBackReportsNeverCountATaskTwice() {
+        UUID id = s.newTask();
+        Instant at = s.system.clock.instant();
+        s.messages.apply(s.result(id, 2, ResultOutcome.SUCCEEDED));
+
+        assertThat(queries.completion(at.minus(Duration.ofDays(1)), at).completedTotal()).as("exactly at to: excluded").isZero();
+        assertThat(queries.completion(at, at.plus(Duration.ofDays(1))).completedTotal()).as("exactly at from: included").isEqualTo(1);
+        assertThat(queries.completion(at, at.plus(Duration.ofDays(1))).items()).extracting(TaskQueries.ReportItem::taskId).containsExactly(id);
+    }
+
+    @Test
+    void moreThanTheLimitKeepsTheNewestItemsAndSaysSo() {
+        int n = TaskQueries.REPORT_ITEMS + 1;
+        java.util.List<UUID> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            UUID id = s.newTask();
+            s.messages.apply(s.result(id, 2, ResultOutcome.SUCCEEDED));
+            ids.add(id);
+            s.system.clock.advance(Duration.ofSeconds(1));
+        }
+
+        TaskQueries.CompletionReport r = queries.completion(FROM, TO);
+
+        assertThat(r.completedTotal()).as("the totals are complete").isEqualTo(n);
+        assertThat(r.itemsTruncated()).isTrue();
+        assertThat(r.items()).hasSize(TaskQueries.REPORT_ITEMS);
+        assertThat(r.items()).extracting(TaskQueries.ReportItem::taskId).as("the newest, oldest first")
+                .containsExactlyElementsOf(ids.subList(1, n));
+        assertThat(queries.completion(FROM, TO.minus(Duration.ofDays(1)).plusSeconds(10)).itemsTruncated()).isFalse();
+    }
 }
