@@ -13,7 +13,7 @@ create table users (
 
 -- tasks ------------------------------------------------------------------------------------------------
 create table tasks (
-    id                               uuid primary key,              -- also the external operationKey
+    id                               uuid primary key,              -- = external operationKey (ADR-0003)
     initiator_id                     uuid        not null references users (id),
     idempotency_key                  uuid        not null,
     content_hash                     char(64)    not null,
@@ -86,13 +86,15 @@ create table dispatch_attempt (
     task_id         uuid        not null references tasks (id),
     outbox_id       uuid        not null references dispatch_outbox (id),
     kind            text        not null check (kind in ('SUBMIT', 'STATUS_CHECK')),
-    trigger         text        not null,
+    trigger         text        not null check (trigger in ('AUTO', 'MANUAL', 'LEASE_EXPIRED', 'RESULT_TIMEOUT', 'RECONCILIATION')),
     actor           text        not null,
     started_at      timestamptz not null,
     finished_at     timestamptz,
     duration_ms     bigint,
     http_status     integer,
-    outcome         text        not null,
+    outcome         text        not null check (outcome in ('IN_FLIGHT', 'ACCEPTED', 'DUPLICATE_ACCEPTED', 'TRANSIENT_ERROR', 'OUTCOME_UNKNOWN',
+                                                       'PERMANENT_ERROR', 'FOUND', 'RESULT_FOUND', 'NOT_FOUND', 'STATUS_ERROR',
+                                                       'DISCARDED_TASK_FINAL', 'LEASE_EXPIRED', 'LEASE_LOST')),
     error_class     text,
     error_detail    text,
     next_attempt_at timestamptz
@@ -106,7 +108,7 @@ create table inbound_message (
     received_at        timestamptz not null,
     raw_body           bytea       not null,
     content_type       text,
-    headers            text        not null,                        -- JSON object of selected headers
+    headers            jsonb       not null,                        -- object of selected headers
     status             text        not null check (status in ('RECEIVED', 'PROCESSED', 'QUARANTINED')),
     signature_valid    boolean,
     message_id         uuid,
@@ -117,7 +119,7 @@ create table inbound_message (
     outcome            text,
     decision           text,
     decision_note      text,
-    quarantine_reason  text check (quarantine_reason in ('UNPARSEABLE', 'INVALID_SIGNATURE', 'UNKNOWN_OPERATION', 'SCHEMA_VIOLATION')),
+    quarantine_reason  text check (quarantine_reason in ('UNPARSEABLE', 'INVALID_SIGNATURE', 'UNKNOWN_OPERATION', 'SCHEMA_VIOLATION', 'PAYLOAD_TOO_LARGE')),
     quarantine_detail  text,
     resolved_by        text,
     resolved_at        timestamptz,
@@ -149,7 +151,7 @@ create table audit_log (
     reason     text,
     attempt_id uuid,
     message_id uuid,
-    details    text
+    details    jsonb
 );
 
 create index ix_audit_task on audit_log (task_id, id);

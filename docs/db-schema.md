@@ -7,12 +7,12 @@
 | Таблица | Модуль | Назначение | Ключевые ограничения и индексы |
 |---|---|---|---|
 | `users` | identity | демо-пользователи и роли INITIATOR / OPERATOR / SUPERVISOR | `username` unique; пароль — BCrypt |
-| `tasks` | tasks | задание: содержимое, состояние автомата, флаги (внимание, расхождение, разбор отказа), результат, ручное закрытие, внешний вердикт, `version` для оптимистичной блокировки | `id` = внешний `operationKey`; **unique (`initiator_id`, `idempotency_key`)** — D01, гонку 20 запросов решает БД; индексы под реестр, очереди, отчёт (`completed_at where COMPLETED`), подсказку похожих (`initiator_id, content_hash, created_at`) |
+| `tasks` | tasks | `id` = внешний `operationKey` (ADR-0003, раздел «Почему `operationKey` — это `tasks.id`»); задание: содержимое, состояние автомата, флаги (внимание, расхождение, разбор отказа), результат, ручное закрытие, внешний вердикт, `version` для оптимистичной блокировки | **unique (`initiator_id`, `idempotency_key`)** — D01, гонку 20 запросов решает БД; индексы под реестр, очереди, отчёт (`completed_at where COMPLETED`), подсказку похожих (`initiator_id, content_hash, created_at`) |
 | `dispatch_outbox` | dispatch | транзакционный outbox: что и когда отправить (SUBMIT / STATUS_CHECK), аренда (`lease_owner`, `lease_until`), счётчики неудач | **не больше одной активной записи на задание** (частичный unique index по PENDING/IN_FLIGHT); выборка готовых — `FOR UPDATE SKIP LOCKED` по `ix_outbox_ready` (D07) |
-| `dispatch_attempt` | dispatch | журнал попыток: `id` = `attemptId` (новый на каждую, D03), вид, причина, HTTP-статус, классификация, следующая попытка | индекс по заданию и времени |
-| `inbound_message` | inbound | каждое входящее сообщение **сначала сырым** (`raw_body bytea`, заголовки), затем решение: применено / дубль / устарело / карантин | частичные индексы: зависшие `RECEIVED` (дообработка), открытый карантин |
+| `dispatch_attempt` | dispatch | журнал попыток: `id` = `attemptId` (новый на каждую, D03), вид, причина, HTTP-статус, классификация, следующая попытка | `check` на `kind`, `trigger`, `outcome` (значения как в контракте `DispatchAttempt`); индекс по заданию и времени |
+| `inbound_message` | inbound | каждое входящее сообщение **сначала сырым** (`raw_body bytea`, выбранные заголовки — `jsonb`), затем решение: применено / дубль / устарело / карантин | частичные индексы: зависшие `RECEIVED` (дообработка), открытый карантин |
 | `processed_message` | inbound | ключ дедупликации `messageId`; запись появляется **в той же транзакции**, что и применение (B1) — неудачная обработка ключ не занимает | PK `message_id` |
-| `audit_log` | audit | неизменяемый журнал: актор, действие, переход `from → to`, причина, попытка / сообщение | триггер запрещает UPDATE и DELETE (проверяет `AuditAcceptanceTest`) |
+| `audit_log` | audit | неизменяемый журнал: актор, действие, переход `from → to`, причина, попытка / сообщение, подробности (`details jsonb`) | триггер запрещает UPDATE и DELETE (проверяет `AuditAcceptanceTest`) |
 | `reconciliation_run`, `reconciliation_item` | reconciliation | запуск сверки и найденные расхождения с типом, предложенными действиями и `task_version` (защита от устаревших строк) | — |
 
 ## База эмулятора (`emulator/src/main/resources/db/migration/emulator`)

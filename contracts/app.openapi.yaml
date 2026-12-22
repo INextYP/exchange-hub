@@ -587,9 +587,17 @@ paths:
       security: [{ hmac: [] }]
       summary: Signed result/progress webhook from the external system (no session, no CSRF)
       description: |
-        Raw body (any Content-Type, max 64 KB) is stored before parsing. Signature
+        Raw body (any Content-Type) is stored before parsing. Signature
         `X-Signature: sha256=hex(HMAC-SHA256(secret, X-Timestamp + "." + body))`, window ±300 s.
         Body schema: `ResultMessage` in contracts/emulator.openapi.yaml. Processing order: spec §7.5.
+
+        **Response rule (H07):** every message that was stored — applied, ignored, duplicate, stale or
+        quarantined (unparseable, schema violation, unknown operation, too large) — gets **2xx**. A 4xx is
+        returned **only** when the signature or timestamp check fails (401). Otherwise one bad message would
+        make the sender stop delivering it and, with a strict sender, the results after it. 5xx only on a
+        receiver failure (the sender redelivers). Bodies up to 1 MB are read and verified; a signed body
+        over 64 KB is stored truncated to 64 KB in quarantine (`PAYLOAD_TOO_LARGE`) and answered 200. Only a
+        body over 1 MB is refused with 413 without being stored (abuse guard; the emulator never sends one).
       parameters:
         - { name: X-Signature, in: header, required: true, schema: { type: string } }
         - { name: X-Timestamp, in: header, required: true, schema: { type: string } }
@@ -600,7 +608,7 @@ paths:
             schema: { type: object, additionalProperties: true }
       responses:
         '200':
-          description: Received.
+          description: Stored (applied, ignored, duplicate, stale or quarantined). The sender stops redelivering.
           content:
             application/json:
               schema:
@@ -615,7 +623,13 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
-        '413': { $ref: '#/components/responses/Problem' }
+        '413':
+          description: 'Body over 1 MB, not stored (abuse guard). Never used for a stored message.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '5XX':
+          description: Receiver failure; the raw record may stay RECEIVED and is reprocessed. The sender redelivers.
 
 components:
   securitySchemes:
@@ -876,7 +890,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         receivedAt: { type: string, format: date-time }
-        reason: { type: string, enum: [UNPARSEABLE, INVALID_SIGNATURE, UNKNOWN_OPERATION, SCHEMA_VIOLATION] }
+        reason: { type: string, enum: [UNPARSEABLE, INVALID_SIGNATURE, UNKNOWN_OPERATION, SCHEMA_VIOLATION, PAYLOAD_TOO_LARGE] }
         detail: { type: [string, 'null'] }
         rawBody: { type: string }
         headers: { type: object, additionalProperties: { type: string } }

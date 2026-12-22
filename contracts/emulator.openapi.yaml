@@ -58,12 +58,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SubmitOperationResponse' }
         '400':
-          description: Malformed request (permanent).
+          description: 'Malformed request (permanent), `code = BAD_REQUEST`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '409':
-          description: Same `operationKey` already used with a different payload (permanent).
+          description: 'Same `operationKey` already used with a different payload (permanent), `code = OPERATION_KEY_CONFLICT`. The attempt is not recorded.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -73,7 +73,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '429':
-          description: 'Too many requests (transient). The emulator always sends `Retry-After: 5` (seconds).'
+          description: 'Too many requests (transient), `code = RATE_LIMITED`. The emulator always sends `Retry-After: 5` (seconds).'
           headers:
             Retry-After:
               schema: { type: integer, minimum: 0 }
@@ -82,7 +82,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '503':
-          description: Service unavailable (transient).
+          description: 'Service unavailable (transient), `code = SERVICE_UNAVAILABLE`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -102,12 +102,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OperationStatus' }
         '404':
-          description: Operation unknown — safe to submit.
+          description: 'Operation unknown, safe to submit; `code = OPERATION_NOT_FOUND`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '503':
-          description: Service unavailable (transient).
+          description: 'Service unavailable (transient), `code = SERVICE_UNAVAILABLE`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -146,8 +147,9 @@ paths:
                   unknown:
                     type: array
                     items: { type: string, format: uuid }
+        '429': { $ref: '#/components/responses/RateLimited' }
         '503':
-          description: Service unavailable.
+          description: 'Service unavailable (transient), `code = SERVICE_UNAVAILABLE`.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -175,6 +177,11 @@ paths:
             schema: { $ref: '#/components/schemas/FaultConfig' }
       responses:
         '401': { $ref: '#/components/responses/AdminUnauthorized' }
+        '400':
+          description: 'Unknown switch or invalid value, `code = BAD_REQUEST`. Nothing is changed.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '200':
           description: Applied configuration.
           content:
@@ -197,6 +204,7 @@ paths:
       tags: [admin]
       operationId: getExecutionCount
       summary: Independent execution counter for an operation (D08)
+      description: 'Counts come from the emulator tables, not from the caller. Unknown or forgotten key: 200 with executionCount and submissions from what is still recorded (0 if nothing) - never 404, so a test can assert that a rejected request stored nothing.'
       security: [{ adminToken: [] }]
       parameters:
         - $ref: '#/components/parameters/OperationKeyPath'
@@ -225,9 +233,10 @@ paths:
                 properties:
                   operations: { type: integer, format: int64 }
                   executions: { type: integer, format: int64 }
-                  operationsExecutedMoreThanOnce: { type: integer, format: int64 }
+                  operationsExecutedMoreThanOnce: { type: integer, format: int64, description: 'Keys with more than one row in the append-only execution log (independent of the dedup guard). Must be 0; the emulator test suite proves the sensor reports duplicates when the guard is disabled.' }
                   submissions: { type: integer, format: int64 }
                   duplicateSubmissions: { type: integer, format: int64 }
+                  duplicatesSuppressed: { type: integer, format: int64, description: Sum of per-key duplicatesSuppressed. }
   /api/v1/admin/inject/garbage:
     post:
       tags: [admin]
@@ -261,6 +270,7 @@ paths:
       tags: [admin]
       operationId: seedOperations
       summary: Bulk-create operations consistent with the main app's demo seed (no deliveries are sent)
+      description: 'COMPLETED/FAILED operations get an execution and already-delivered PROGRESS/RESULT messages (so status latestResult works). RECEIVED operations are queued for execution with the current executionDelayMs, so seeded in-flight tasks complete normally.'
       security: [{ adminToken: [] }]
       requestBody:
         required: true
@@ -317,9 +327,9 @@ webhooks:
             schema: { $ref: '#/components/schemas/ResultMessage' }
       responses:
         '200':
-          description: Received (applied, ignored or quarantined). Emulator stops redelivering.
+          description: 'Stored by the receiver (applied, ignored, duplicate, stale or quarantined). Emulator stops redelivering. Receivers must answer 2xx for every stored message (H07).'
         '401':
-          description: Signature rejected. Emulator stops redelivering this message (logged); the receiver recovers the result by polling status.
+          description: 'Signature rejected. Emulator stops redelivering this message (logged); the receiver recovers the result by polling status. The same applies to any other permanent 4xx except 408 and 429, which are retried with backoff.'
         '5XX':
           description: Receiver failure. Emulator redelivers with backoff.
 
@@ -334,6 +344,14 @@ components:
       in: header
       name: X-Admin-Token
   responses:
+    RateLimited:
+      description: 'Too many requests (transient, fault `rateLimitNext`), `code = RATE_LIMITED`. The emulator always sends `Retry-After: 5` (seconds).'
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     ClientUnauthorized:
       description: Missing or wrong `X-Client-Token`. Problem Details with `code = INVALID_CLIENT_TOKEN`. Nothing is stored or executed.
       content:
@@ -449,11 +467,13 @@ components:
         executionDelayMs: { type: integer, minimum: 0, default: 1000 }
     ExecutionCount:
       type: object
-      required: [operationKey, executionCount, submissions]
+      required: [operationKey, executionCount, submissions, duplicatesSuppressed, statusRequests]
       properties:
         operationKey: { type: string, format: uuid }
-        executionCount: { type: integer, minimum: 0 }
+        executionCount: { type: integer, minimum: 0, description: 'Independent sensor - rows in the append-only execution log for this key (one row per actual execution side effect, no uniqueness), not the dedup guard. 0 or 1 when the guard works; the emulator test suite proves it reports 2 when the guard is disabled (spec section 6.2).' }
         submissions: { type: integer, minimum: 0, description: How many submit requests arrived for this key }
+        duplicatesSuppressed: { type: integer, minimum: 0, description: 'Repeats that arrived and were cut off - duplicate submits answered without execution plus execution attempts stopped by the guard. Shows that a repeat came and was suppressed, not that it never came.' }
+        statusRequests: { type: integer, minimum: 0, description: 'Status requests received for this key (single and batch).' }
         executedAt: { type: [string, 'null'], format: date-time }
     Problem:
       type: object

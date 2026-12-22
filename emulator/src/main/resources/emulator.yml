@@ -31,5 +31,5 @@ emulator:
   scheduler-enabled: true
   poll-interval: 300ms
   delivery-backoff-base: 1s
-  delivery-backoff-cap: 1m
+  delivery-backoff-cap: 30s
   default-execution-delay: 1s

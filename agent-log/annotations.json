@@ -25,6 +25,16 @@
       "task": "Независимое ревью PR #1 (фаза 2) со свежим контекстом, комментариями в PR",
       "outcome": "done: 2 BLOCKER, 5 MAJOR, 8 MINOR, 3 NIT комментариями в PR #1; все исправлены (docs/reviews/phase-2-pr1-review.md)",
       "phase": "phase-2"
+    },
+    "a8a82686cc22dd7d5": {
+      "task": "PR2: реализация эмулятора по контракту и спеке §6 (TDD) в worktree .worktrees/emulator, ветка wip/emulator-impl; затем исправления по ревью PR2 в .worktrees/emulator (ветка wip/emulator-review); затем H07: независимый датчик исполнений (execution_log), тестовый режим без защиты, метрики duplicatesSuppressed/statusRequests (ветка wip/emulator-sensor)",
+      "outcome": "done: эмулятор по TDD (58d6d53 тесты → e965bde код), 37 тестов модуля зелёные, приёмочные 3/55; проверено основной сессией, слито fast-forward в feat/emulator; исправления по ревью PR2: 53 теста модуля зелёные (638aef3 → a1bdede), проверено основной сессией; H07 датчик: 61 тест модуля зелёные (8c90110 → 681fd6f), проверено основной сессией",
+      "phase": "phase-3"
+    },
+    "a9d1fa943d2f2bcf6": {
+      "task": "Независимое ревью PR #2 (эмулятор) со свежим контекстом, комментариями в PR",
+      "outcome": "done: 0 BLOCKER, 2 MAJOR, 13 MINOR, 3 NIT (+1 вопрос) комментариями в PR #2",
+      "phase": "phase-3"
     }
   }
 }
