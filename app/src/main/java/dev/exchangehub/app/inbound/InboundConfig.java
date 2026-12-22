@@ -12,4 +12,9 @@ class InboundConfig {
     InboundFaultInjector inboundFaultInjector() {
         return InboundFaultInjector.NONE;
     }
+
+    @Bean
+    SignatureVerifier signatureVerifier(InboundProperties props) {
+        return new SignatureVerifier(props.hmacSecret(), props.signatureWindow());
+    }
 }

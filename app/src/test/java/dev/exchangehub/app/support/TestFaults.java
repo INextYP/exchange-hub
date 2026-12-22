@@ -113,16 +113,30 @@ public final class TestFaults {
     public static final class Inbound implements InboundFaultInjector {
         private final AtomicInteger remaining = new AtomicInteger();
 
+        private final AtomicInteger applyFailures = new AtomicInteger();
+
         public void crashAfterRawSave(int times) {
             remaining.set(times);
         }
 
+        /** The next {@code times} apply steps fail inside their transaction (H15). */
+        public void failApply(int times) {
+            applyFailures.set(times);
+        }
+
         public void reset() {
             remaining.set(0);
+            applyFailures.set(0);
         }
 
         @Override
         public void at(Point point) {
+            if (point == Point.IN_APPLY) {
+                if (applyFailures.getAndDecrement() > 0) {
+                    throw new IllegalStateException("simulated apply failure");
+                }
+                return;
+            }
             if (remaining.getAndDecrement() > 0) {
                 throw new SimulatedCrash(point.name());
             }

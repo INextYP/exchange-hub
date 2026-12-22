@@ -100,8 +100,19 @@ public final class TestSystem {
 
     // ---- lifecycle --------------------------------------------------------------------------------------
 
-    private void startApp() {
+    /** Starts the app context again after {@link #stopApp()}: same database, same port (D07, H14). */
+    public void startApp() {
         startApp(java.util.Map.of());
+    }
+
+    /** The app process is down: connections to its port are refused until {@link #startApp()}. */
+    public void stopApp() {
+        app.close();
+    }
+
+    /** One pass of the emulator's execution and delivery workers only (the app is not driven), e.g. while the app is down. */
+    public int emulatorWorkersOnce() {
+        return emulator.getBean(ExecutionWorker.class).runOnce() + emulator.getBean(DeliveryWorker.class).runOnce();
     }
 
     private void startApp(java.util.Map<String, String> overrides) {
@@ -117,6 +128,7 @@ public final class TestSystem {
         props.put("exchange-hub.emulator.read-timeout", "500ms");
         props.put("exchange-hub.inbound.hmac-secret", HMAC_SECRET);
         props.put("exchange-hub.dispatch.scheduler-enabled", "false");
+        props.put("exchange-hub.inbound.scheduler-enabled", "false");
         props.put("exchange-hub.demo.enabled", "true");
         props.put("exchange-hub.identity.seed-demo-users", "true"); // off by default (H08); the harness asks for its users
         props.put("spring.profiles.active", "test");
@@ -200,6 +212,7 @@ public final class TestSystem {
         random.set(0.0);
         dispatchFaults.reset();
         inboundFaults.reset();
+        app.getBean(dev.exchangehub.app.inbound.SignatureRejections.class).clear();
         truncateAll(appDb, List.of("flyway_schema_history", "users"));
         truncateAll(emulatorDb, List.of("flyway_schema_history"));
         ensureUsers();

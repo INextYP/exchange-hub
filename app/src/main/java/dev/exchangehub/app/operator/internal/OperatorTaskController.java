@@ -5,6 +5,8 @@ import dev.exchangehub.app.common.ApiException;
 import dev.exchangehub.app.dispatch.DispatchHistory;
 import dev.exchangehub.app.dispatch.IntegrationHealth;
 import dev.exchangehub.app.dispatch.IntegrationStatus;
+import dev.exchangehub.app.inbound.InboundMessages;
+import dev.exchangehub.app.inbound.SignatureRejections;
 import dev.exchangehub.app.tasks.Task;
 import dev.exchangehub.app.tasks.Tasks;
 import java.util.LinkedHashMap;
@@ -30,19 +32,32 @@ class OperatorTaskController {
     private final DispatchHistory history;
     private final AuditLog audit;
     private final IntegrationHealth integration;
+    private final InboundMessages inbound;
+    private final SignatureRejections rejections;
 
-    OperatorTaskController(Tasks tasks, DispatchHistory history, AuditLog audit, IntegrationHealth integration) {
+    OperatorTaskController(Tasks tasks, DispatchHistory history, AuditLog audit, IntegrationHealth integration,
+                           InboundMessages inbound, SignatureRejections rejections) {
         this.tasks = tasks;
         this.history = history;
         this.audit = audit;
         this.integration = integration;
+        this.inbound = inbound;
+        this.rejections = rejections;
     }
 
     /** One shared alarm instead of one per task while the external system rejects our client token (H11). */
     @GetMapping("/integration-status")
-    IntegrationStatus integrationStatus() {
-        return integration.status();
+    IntegrationStatusView integrationStatus() {
+        return new IntegrationStatusView(integration.status(), rejections.snapshot());
     }
+
+    /**
+     * {@code IntegrationStatus} of the contract: the client-token alarm comes from {@code dispatch}, the count of refused
+     * inbound messages (H14) from {@code inbound}; {@code operator} is the module that may depend on both, so it assembles them
+     * and neither of the two has to know the other. Flat JSON: the token fields stay where they were.
+     */
+    record IntegrationStatusView(@com.fasterxml.jackson.annotation.JsonUnwrapped IntegrationStatus token,
+                                 SignatureRejections.Snapshot inboundSignatureRejections) { }
 
     @GetMapping("/tasks/{taskId}")
     Map<String, Object> details(@PathVariable UUID taskId) {
@@ -86,7 +101,7 @@ class OperatorTaskController {
         }
         out.put("allowedActions", List.of());
         out.put("attempts", history.attempts(taskId));
-        out.put("inboundMessages", List.of());
+        out.put("inboundMessages", inbound.forTask(taskId));
         out.put("audit", audit.forTask(taskId));
         return out;
     }
