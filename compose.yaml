@@ -1,0 +1,77 @@
+# One-command demo: `docker compose up --build` from a clean clone (H08).
+# Everything below is DEMO-ONLY: both apps run the `demo` profile, which allows these marked secrets,
+# seeds the demo users (password demo-<username>) and logs a loud warning at startup. Without the demo
+# profile the apps refuse to start with DEMO-ONLY / change-me / empty secrets (spec §12).
+name: exchange-hub
+
+x-demo-secrets: &demo-secrets
+  INBOUND_HMAC_SECRET: DEMO-ONLY-inbound-hmac-secret-not-for-production
+  EMULATOR_CLIENT_TOKEN: DEMO-ONLY-emulator-client-token
+  EMULATOR_ADMIN_TOKEN: DEMO-ONLY-emulator-admin-token
+
+services:
+  app-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: exchange_hub
+      POSTGRES_USER: exchange_hub
+      POSTGRES_PASSWORD: DEMO-ONLY-app-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U exchange_hub -d exchange_hub"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # D08: the emulator has its own database server, independent from the app's.
+  emulator-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: emulator
+      POSTGRES_USER: emulator
+      POSTGRES_PASSWORD: DEMO-ONLY-emulator-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U emulator -d emulator"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  emulator:
+    build: { context: ., args: { MODULE: emulator } }
+    environment:
+      <<: *demo-secrets
+      SPRING_PROFILES_ACTIVE: demo
+      EMULATOR_PORT: "8081"
+      EMULATOR_DB_URL: jdbc:postgresql://emulator-db:5432/emulator
+      EMULATOR_DB_USER: emulator
+      EMULATOR_DB_PASSWORD: DEMO-ONLY-emulator-db
+      EMULATOR_CALLBACK_URL: http://app:8080/api/inbound/results
+    ports: ["8081:8081"]
+    depends_on:
+      emulator-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+
+  app:
+    build: { context: ., args: { MODULE: app } }
+    environment:
+      <<: *demo-secrets
+      SPRING_PROFILES_ACTIVE: demo
+      APP_PORT: "8080"
+      APP_DB_URL: jdbc:postgresql://app-db:5432/exchange_hub
+      APP_DB_USER: exchange_hub
+      APP_DB_PASSWORD: DEMO-ONLY-app-db
+      EMULATOR_BASE_URL: http://emulator:8081
+    ports: ["8080:8080"]
+    depends_on:
+      app-db: { condition: service_healthy }
+      emulator: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
