@@ -48,8 +48,9 @@ class InboundAcceptanceTest extends AcceptanceTest {
 
         assertThat(forged.status()).as("%s", forged).isEqualTo(401);
         assertThat(forged.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
-        assertThat(list(Api.as("operator1").get("/api/operator/quarantine").at("/items")))
-                .anySatisfy(i -> assertThat(i.get("reason").asString()).isEqualTo("INVALID_SIGNATURE"));
+        assertThat(system.appCount("select count(*) from inbound_message where raw_body = convert_to(?, 'UTF8') and status <> 'PROCESSED'", body))
+                .as("a forged request is not stored (H14)").isZero();
+        assertThat(rejections().at("/total").asLong()).as("counted instead (H14)").isEqualTo(1);
         assertThat(genuine.status()).as("%s", genuine).isEqualTo(200);
         assertThat(genuine.at("/status").asString()).isEqualTo("APPLIED");
         assertThat(state(id)).isEqualTo("COMPLETED");
@@ -129,6 +130,13 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(system.appCount("select max(octet_length(raw_body)) from inbound_message")).isEqualTo(64 * 1024);
     }
 
+    /** {@code inboundSignatureRejections} of the operator's integration status (H14). */
+    private JsonNode rejections() {
+        Api.Res r = Api.as("operator1").get("/api/operator/integration-status");
+        assertThat(r.status()).as("%s", r).isEqualTo(200);
+        return r.at("/inboundSignatureRejections");
+    }
+
     /** Posts a body signed for an explicit {@code X-Timestamp} (seconds), to test the replay window. */
     private Api.Res postInboundAt(String body, long epochSecond) {
         String ts = Long.toString(epochSecond);
@@ -156,8 +164,10 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(state(id)).as("a forged result never changes the task").isEqualTo("ACCEPTED");
         assertThat(details(id).at("/task/version").asLong()).isEqualTo(versionBefore);
         assertThat(system.appCount("select count(*) from processed_message")).as("nothing reached the apply step").isZero();
-        assertThat(system.appCount("select count(*) from inbound_message where quarantine_reason = 'INVALID_SIGNATURE'"))
-                .as("both kept raw in quarantine for the operator").isEqualTo(2);
+        assertThat(system.appCount("select count(*) from inbound_message"))
+                .as("forged requests are not stored (H14), only counted").isZero();
+        assertThat(rejections().at("/total").asLong()).isEqualTo(2);
+        assertThat(rejections().at("/lastReason").asString()).isEqualTo("signature");
         assertThat(system.appCount("select count(*) from inbound_message where quarantine_reason = 'UNPARSEABLE'"))
                 .as("the forged garbage was never parsed").isZero();
     }
@@ -171,8 +181,11 @@ class InboundAcceptanceTest extends AcceptanceTest {
         long now = now().getEpochSecond();
         String body = resultMessage(UUID.randomUUID(), id, 2, "RESULT", "SUCCEEDED");
 
+        long rejectedBefore = rejections().at("/total").asLong();
         Api.Res tooOld = postInboundAt(body, now - 301);
         Api.Res fromTheFuture = postInboundAt(body, now + 301);
+        assertThat(rejections().at("/total").asLong()).as("both counted (H14)").isEqualTo(rejectedBefore + 2);
+        assertThat(rejections().at("/lastReason").asString()).isEqualTo("window");
 
         assertThat(tooOld.status()).as("%s", tooOld).isEqualTo(401);
         assertThat(tooOld.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
@@ -190,5 +203,57 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(replay.status()).isEqualTo(200);
         assertThat(replay.at("/status").asString()).isEqualTo("DUPLICATE");
         assertThat(list(details(id).at("/audit"))).filteredOn(a -> "COMPLETED".equals(a.path("toState").asString())).hasSize(1);
+    }
+
+    @Test
+    void sSec10_aFreshTimestampWithAnOldSignatureIsRejected() {
+        // H14.2: the timestamp is part of the signed data; swapping it for a fresh one breaks the signature
+        setFaults("executionDelayMs", 600_000);
+        UUID id = createTask("CONTRACT-001");
+        pump();
+        long now = now().getEpochSecond();
+        String body = resultMessage(UUID.randomUUID(), id, 2, "RESULT", "SUCCEEDED");
+        String oldTimestamp = Long.toString(now - 400);
+        long processedBefore = system.appCount("select count(*) from processed_message");
+
+        Api.Res r = Api.anonymous().withoutCsrf().post("/api/inbound/results", body,
+                Map.of("X-Timestamp", Long.toString(now), "X-Signature", sign(oldTimestamp, body)));
+
+        assertThat(r.status()).as("%s", r).isEqualTo(401);
+        assertThat(r.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
+        assertThat(state(id)).isEqualTo("ACCEPTED");
+        assertThat(system.appCount("select count(*) from processed_message")).as("nothing applied").isEqualTo(processedBefore);
+        assertThat(rejections().at("/lastReason").asString()).isEqualTo("signature");
+    }
+
+    @Test
+    void sD05_14_appDownForTenMinutesThenResultsStillArrive() {
+        // H14.3: X-Timestamp is the send time of each attempt; the emulator re-signs every redelivery, so after an outage
+        // longer than the 300 s window the redeliveries are inside the window again. No sleep: the MutableClock is advanced.
+        UUID id = createTask("CONTRACT-001");
+        pump();
+        assertThat(state(id)).as("PROGRESS arrived while the app was up").isEqualTo("ACCEPTED");
+
+        system.stopApp();
+        try {
+            for (int minute = 0; minute < 10; minute++) {
+                system.clock.advance(Duration.ofMinutes(1));
+                system.emulatorWorkersOnce(); // executes the operation, tries to deliver the RESULT, connection refused
+            }
+        } finally {
+            system.startApp();
+        }
+        system.clock.advance(Duration.ofSeconds(30)); // the pause of the last failed delivery (cap 30 s) has passed
+        assertThat(system.emulatorCount("select count(*) from outbound_messages where kind = 'RESULT' and state = 'PENDING' and attempts > 0"))
+                .as("the RESULT was tried while the app was down and is still waiting").isEqualTo(1);
+
+        system.emulatorWorkersOnce(); // redelivery with a fresh timestamp and signature, before the app's own status check
+        pump();
+
+        assertThat(state(id)).isEqualTo("COMPLETED");
+        assertThat(emulator.executionCount(id)).isEqualTo(1);
+        assertThat(system.appCount("select count(*) from processed_message where operation_key = ? and sequence = 2 and source = 'CALLBACK'", id))
+                .as("it arrived by push redelivery, not by the status check").isEqualTo(1);
+        assertThat(system.appCount("select count(*) from inbound_message where decision = 'INVALID_SIGNATURE'")).isZero();
     }
 }
