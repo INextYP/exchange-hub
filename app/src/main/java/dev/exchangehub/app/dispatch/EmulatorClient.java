@@ -57,6 +57,15 @@ class EmulatorClient {
         return send(request("/api/v1/operations/" + operationKey, attemptId).GET().build());
     }
 
+    CallResult statusBatch(java.util.Collection<UUID> operationKeys, UUID attemptId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("operationKeys", operationKeys);
+        HttpRequest rq = request("/api/v1/operations/status-batch", attemptId)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
+        return send(rq);
+    }
+
     private HttpRequest.Builder request(String path, UUID attemptId) {
         return HttpRequest.newBuilder(URI.create(base + path)).timeout(props.readTimeout())
                 .header("Accept", "application/json")

@@ -177,6 +177,7 @@ create trigger trg_audit_log_append_only
 -- reconciliation ------------------------------------------------------------------------------------
 create table reconciliation_run (
     id          uuid primary key,
+    seq         bigint      generated always as identity,          -- "latest" must not depend on the clock resolution
     started_at  timestamptz not null,
     finished_at timestamptz,
     started_by  text        not null,
