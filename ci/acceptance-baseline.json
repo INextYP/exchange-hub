@@ -1,20 +1,28 @@
 {
   "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
-  "green": 14,
+  "green": 22,
   "tests": [
     "AccessControlAcceptanceTest.sSec1_initiatorCannotSeeSomeoneElsesTask",
     "AccessControlAcceptanceTest.sSec2_rolesDoNotMix",
     "AccessControlAcceptanceTest.sSec3_anonymousGets401ProblemDetails",
     "AccessControlAcceptanceTest.sSec4_mutatingRequestWithoutCsrfTokenIsRejected",
+    "AccessControlAcceptanceTest.sSec5_supervisorSeesDetailsReadOnly",
     "AccessControlAcceptanceTest.sSec6_badCredentialsAre401AndAudited",
     "AuditAcceptanceTest.sAud2_auditLogIsAppendOnlyAtDatabaseLevel",
+    "ConcurrencyAcceptanceTest.sRace5_aClaimedRecordIsInvisibleToAnotherWorker",
     "EmulatorAcceptanceTest.sD08_1_everyFaultIsSwitchableAndPersistsAcrossEmulatorRestart",
     "EmulatorAcceptanceTest.sD08_3_emulatorApisRejectMissingOrWrongTokensWithTheirOwnProblemCode",
+    "ExactlyOnceAcceptanceTest.sD03_1_lostResponseIsResolvedByStatusCheckAndExecutesOnce",
+    "ExactlyOnceAcceptanceTest.sD04_1_everyAttemptHasItsOwnAttemptIdAndOperationKeyIsStable",
+    "IdempotencyAcceptanceTest.sConc1_twentyParallelRequestsWithOneKeyCreateExactlyOneTask",
+    "IdempotencyAcceptanceTest.sD01_1_replaySameKeySameContentReturnsSameTaskWithoutCreatingANewOne",
     "IdempotencyAcceptanceTest.sD01_2_sameKeyDifferentContentIsRejectedWith422",
     "IdempotencyAcceptanceTest.sD01_2b_normalizedContentCountsAsSame",
     "IdempotencyAcceptanceTest.sD01_3_newFormWithSameContentCreatesANewTaskAndReturnsSimilarHint",
     "IdempotencyAcceptanceTest.sD01_4_similarCheckBeforeSubmitIsAHintOnly",
     "IdempotencyAcceptanceTest.sD01_5_similarHintWindowIs30Minutes",
-    "IdempotencyAcceptanceTest.sD01_6_otherInitiatorsTasksAreNeverSuggested"
+    "IdempotencyAcceptanceTest.sD01_6_otherInitiatorsTasksAreNeverSuggested",
+    "RetryAcceptanceTest.sD05_8_lostResultDeliveryIsRecoveredByPollingStatus",
+    "RetryAcceptanceTest.sD05_9_unknownOutcomeIsNeverResentBlindly"
   ]
 }
