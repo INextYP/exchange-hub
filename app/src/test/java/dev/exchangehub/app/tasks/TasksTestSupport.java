@@ -12,6 +12,7 @@ final class TasksTestSupport {
     final TaskStateMachine machine = system.app().getBean(TaskStateMachine.class);
     final ExternalMessages messages = system.app().getBean(ExternalMessages.class);
     final Tasks tasks = system.app().getBean(Tasks.class);
+    final dev.exchangehub.app.audit.AuditLog auditLog = system.app().getBean(dev.exchangehub.app.audit.AuditLog.class);
     final TransactionTemplate tx = new TransactionTemplate(system.app().getBean(org.springframework.transaction.PlatformTransactionManager.class));
 
     /** Events of the shared application context; the listener is registered once per JVM, tests clear the list. */

@@ -3,8 +3,10 @@ package dev.exchangehub.app.tasks;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.exchangehub.app.audit.AuditRecord;
 import dev.exchangehub.app.common.ApiException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -244,5 +246,55 @@ class TaskStateMachineTest {
 
         assertThat(t.state()).isEqualTo(TaskState.CLOSED_MANUALLY);
         assertThat(t.discrepancy()).isFalse();
+    }
+
+    @Test
+    void manualCloseClearsTheDiscrepancyFlagAndAuditsWhyItWasRaised() {
+        // H09: T17 (404 for an accepted operation) raises the flag; T13 clears it, but not without a trace
+        UUID id = s.newTask();
+        s.machine.fire(id, TaskTransition.SUBMIT_ACCEPTED, TransitionRequest.by("system:dispatcher"));
+        s.machine.fire(id, TaskTransition.EXTERNAL_FORGOT_OPERATION,
+                TransitionRequest.by("system:reconciliation").reason("внешняя система ответила 404"));
+        assertThat(s.task(id).discrepancy()).isTrue();
+
+        s.close(id);
+
+        assertThat(s.task(id).discrepancy()).as("closing with a reason is the operator's decision").isFalse();
+        AuditRecord close = s.auditLog.forTask(id).stream()
+                .filter(r -> r.action().equals("CLOSED_BY_OPERATOR")).findFirst().orElseThrow();
+        assertThat(close.details()).containsKey("discrepancyCleared");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> cleared = (Map<String, Object>) close.details().get("discrepancyCleared");
+        assertThat(cleared).containsEntry("action", "EXTERNAL_FORGOT_OPERATION")
+                .containsEntry("actor", "system:reconciliation")
+                .containsEntry("reason", "внешняя система ответила 404")
+                .containsKeys("auditId", "at");
+    }
+
+    @Test
+    void aRealResultAfterTheClearingCloseRaisesTheFlagAgain() {
+        // D06: a result after a manual close is a discrepancy, even if the close cleared an earlier flag
+        UUID id = s.newTask();
+        s.machine.fire(id, TaskTransition.SUBMIT_ACCEPTED, TransitionRequest.by("system:dispatcher"));
+        s.machine.fire(id, TaskTransition.EXTERNAL_FORGOT_OPERATION,
+                TransitionRequest.by("system:reconciliation").reason("внешняя система ответила 404"));
+        s.close(id);
+        assertThat(s.task(id).discrepancy()).isFalse();
+
+        assertThat(s.messages.apply(s.result(id, 2, ResultOutcome.SUCCEEDED))).isEqualTo(ApplyOutcome.RECORDED_DISCREPANCY);
+
+        Task t = s.task(id);
+        assertThat(t.state()).isEqualTo(TaskState.CLOSED_MANUALLY);
+        assertThat(t.discrepancy()).as("raised again by the real result").isTrue();
+        assertThat(t.externalResultOutcome()).isEqualTo(ResultOutcome.SUCCEEDED);
+    }
+
+    @Test
+    void manualCloseWithoutAFlagRecordsNoClearing() {
+        UUID id = s.newTask();
+        s.close(id);
+        AuditRecord close = s.auditLog.forTask(id).stream()
+                .filter(r -> r.action().equals("CLOSED_BY_OPERATOR")).findFirst().orElseThrow();
+        assertThat(close.details()).doesNotContainKey("discrepancyCleared");
     }
 }
