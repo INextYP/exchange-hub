@@ -826,6 +826,10 @@ components:
         reason: { type: [string, 'null'] }
         attemptId: { type: [string, 'null'] }
         messageId: { type: [string, 'null'] }
+        details:
+          type: [object, 'null']
+          additionalProperties: true
+          description: 'Structured context of the entry, e.g. transition id, sequence, resultCode; on a manual close that clears a discrepancy flag, `discrepancyCleared` = {auditId, action, at, actor, reason} of the entry that raised it (H09).'
     AuditPage:
       type: object
       required: [items, page, size, totalElements, totalPages]
