@@ -48,7 +48,7 @@
       "model": "claude-opus-5-5",
       "role": "reviewer",
       "phase": "3",
-      "outcome": "done: 0 BLOCKER, 1 MAJOR, 12 MINOR, 2 NIT комментариями в PR #3"
+      "outcome": "done: 0 BLOCKER, 1 MAJOR, 12 MINOR, 2 NIT; всё закрыто, PR #3 слит (1811ade)"
     },
     "acba3326847e3e49a": {
       "task": "сверка фактов Docker/Compose/Temurin/runner-images по документации",
