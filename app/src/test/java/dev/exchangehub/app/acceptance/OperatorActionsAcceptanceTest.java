@@ -72,7 +72,8 @@ class OperatorActionsAcceptanceTest extends AcceptanceTest {
         assertThat(list(Api.as("operator1").get("/api/operator/quarantine").at("/items"))).hasSize(1);
         assertThat(Api.as("operator1").get("/api/reconciliation/runs/latest").status()).as("no reconciliation was started").isEqualTo(404);
         assertThat(auditBy("initiator1")).noneMatch(e -> e.path("toState").asString("").equals("CLOSED_MANUALLY"));
-        assertThat(auditBy("supervisor1")).isEmpty();
+        // logins are audited too (S-SEC-6); apart from them the supervisor left no trace: none of the actions got through
+        assertThat(auditBy("supervisor1")).allSatisfy(e -> assertThat(e.get("action").asString()).isEqualTo("LOGIN"));
     }
 
     @Test
