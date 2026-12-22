@@ -76,7 +76,7 @@ public class TaskRepository {
         return jdbc.sql(sql.toString()).params(params).update() == 1;
     }
 
-    static Task map(ResultSet rs, int i) throws SQLException {
+    public static Task map(ResultSet rs, int i) throws SQLException {
         return new Task(
                 rs.getObject("id", UUID.class), rs.getObject("initiator_id", UUID.class), rs.getString("initiator_name"),
                 rs.getObject("idempotency_key", UUID.class), rs.getString("content_hash"),

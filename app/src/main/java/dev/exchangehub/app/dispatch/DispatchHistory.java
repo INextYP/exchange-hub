@@ -19,9 +19,17 @@ public class DispatchHistory {
     private final AttemptRepository attempts;
     private final OutboxRepository outbox;
 
-    DispatchHistory(AttemptRepository attempts, OutboxRepository outbox) {
+    private final DispatchProperties props;
+
+    DispatchHistory(AttemptRepository attempts, OutboxRepository outbox, DispatchProperties props) {
         this.attempts = attempts;
         this.outbox = outbox;
+        this.props = props;
+    }
+
+    /** How long an ACCEPTED task may wait for its result before it counts as overdue (spec §7.3, §10.1). */
+    public java.time.Duration resultTimeout() {
+        return props.resultTimeout();
     }
 
     @Transactional(readOnly = true)
