@@ -120,6 +120,8 @@ class ConcurrencyAcceptanceTest extends AcceptanceTest {
         int workers = 4;
         system.dispatchFaults.barrierAfterClaim(workers);
         CountDownLatch start = new CountDownLatch(1);
+        // one thread per worker: the common ForkJoin pool has fewer threads than workers on a 2-core CI runner
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(workers);
         List<CompletableFuture<Integer>> runs = new ArrayList<>();
         for (int w = 0; w < workers; w++) {
             runs.add(CompletableFuture.supplyAsync(() -> {
@@ -137,12 +139,16 @@ class ConcurrencyAcceptanceTest extends AcceptanceTest {
                     total += n;
                 }
                 return total;
-            }));
+            }, pool));
         }
         start.countDown();
         int processed = 0;
-        for (CompletableFuture<Integer> r : runs) {
-            processed += r.get(60, TimeUnit.SECONDS);
+        try {
+            for (CompletableFuture<Integer> r : runs) {
+                processed += r.get(60, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
         }
 
         assertThat(processed).as("every outbox record processed once across all workers").isEqualTo(ids.size());
@@ -170,6 +176,8 @@ class ConcurrencyAcceptanceTest extends AcceptanceTest {
         Dispatcher dispatcher = system.app().getBean(Dispatcher.class);
         int workers = 4;
         CountDownLatch start = new CountDownLatch(1);
+        // one thread per worker: the common ForkJoin pool has fewer threads than workers on a 2-core CI runner
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(workers);
         List<CompletableFuture<Integer>> runs = new ArrayList<>();
         for (int w = 0; w < workers; w++) {
             runs.add(CompletableFuture.supplyAsync(() -> {
@@ -187,12 +195,16 @@ class ConcurrencyAcceptanceTest extends AcceptanceTest {
                     total += n;
                 }
                 return total;
-            }));
+            }, pool));
         }
         start.countDown();
         int processed = 0;
-        for (CompletableFuture<Integer> r : runs) {
-            processed += r.get(60, TimeUnit.SECONDS);
+        try {
+            for (CompletableFuture<Integer> r : runs) {
+                processed += r.get(60, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
         }
 
         assertThat(processed).as("every outbox record processed once across all workers").isEqualTo(ids.size());
