@@ -121,6 +121,7 @@ public final class TestSystem {
                         "--exchange-hub.inbound.hmac-secret=" + HMAC_SECRET,
                         "--exchange-hub.dispatch.scheduler-enabled=false",
                         "--exchange-hub.demo.enabled=true",
+                        "--exchange-hub.identity.seed-demo-users=true", // off by default (H08); the harness asks for its users
                         "--spring.profiles.active=test");
     }
 

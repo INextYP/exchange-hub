@@ -38,6 +38,33 @@ class SecretsGuardTest {
                 .hasMessageContaining("EMULATOR_CLIENT_TOKEN");
     }
 
+    private static MockEnvironment demoOnly(String... profiles) {
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("exchange-hub.inbound.hmac-secret", "DEMO-ONLY-hmac-secret-0123456789abcdef")
+                .withProperty("exchange-hub.emulator.client-token", "DEMO-ONLY-client-token")
+                .withProperty("exchange-hub.emulator.admin-token", "demo-only-admin-token");
+        env.setActiveProfiles(profiles);
+        return env;
+    }
+
+    @Test
+    void demoOnlySecretsAreRefusedOutsideTheDemoProfile() {
+        assertThatThrownBy(() -> SecretsGuard.verify(demoOnly()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("DEMO-ONLY").hasMessageContaining("'demo' profile")
+                .hasMessageContaining("INBOUND_HMAC_SECRET").hasMessageContaining("EMULATOR_CLIENT_TOKEN").hasMessageContaining("EMULATOR_ADMIN_TOKEN");
+        assertThatThrownBy(() -> SecretsGuard.verify(demoOnly("prod"))).hasMessageContaining("DEMO-ONLY");
+        assertThatThrownBy(() -> SecretsGuard.verify(good().withProperty("exchange-hub.inbound.hmac-secret", "xx-changeme-xx")))
+                .hasMessageContaining("INBOUND_HMAC_SECRET");
+    }
+
+    @Test
+    void demoProfileAllowsDemoOnlySecretsButStillNeedsThemNonEmpty() {
+        assertThatCode(() -> SecretsGuard.verify(demoOnly("demo"))).doesNotThrowAnyException();
+        MockEnvironment empty = demoOnly("demo").withProperty("exchange-hub.emulator.admin-token", "");
+        assertThatThrownBy(() -> SecretsGuard.verify(empty)).hasMessageContaining("EMULATOR_ADMIN_TOKEN");
+    }
+
     @Test
     void testProfileIsExempt() {
         MockEnvironment env = new MockEnvironment();

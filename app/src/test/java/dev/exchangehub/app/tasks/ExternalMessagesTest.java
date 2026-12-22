@@ -62,9 +62,26 @@ class ExternalMessagesTest {
         UUID id = s.newTask();
         assertThat(s.messages.apply(s.progress(id, 1))).isEqualTo(ApplyOutcome.APPLIED);
 
-        assertThat(s.messages.apply(s.progress(id, 1))).isEqualTo(ApplyOutcome.STALE);
+        ExternalMessage stale = s.progress(id, 1);
+        assertThat(s.messages.apply(stale)).isEqualTo(ApplyOutcome.STALE);
         assertThat(s.task(id).lastSequence()).isEqualTo(1);
         assertThat(s.task(id).state()).isEqualTo(TaskState.ACCEPTED);
+        // D04: the ignored message leaves a trace in the history, without a state change
+        assertThat(s.system.appCount("select count(*) from audit_log where task_id = ? and action = 'MESSAGE_STALE' and message_id = ? and from_state = to_state and (details ->> 'sequence')::int = 1",
+                id, stale.messageId())).isEqualTo(1);
+    }
+
+    @Test
+    void aRedeliveredStaleMessageIsADuplicateAndLeavesOnlyOneTrace() {
+        UUID id = s.newTask();
+        s.messages.apply(s.result(id, 3, ResultOutcome.SUCCEEDED));
+        ExternalMessage stale = s.progress(id, 2);
+
+        assertThat(s.messages.apply(stale)).isEqualTo(ApplyOutcome.STALE);
+        assertThat(s.messages.apply(stale)).isEqualTo(ApplyOutcome.DUPLICATE);
+
+        assertThat(s.audit(id, "MESSAGE_STALE")).isEqualTo(1);
+        assertThat(s.task(id).lastSequence()).isEqualTo(3);
     }
 
     @Test
@@ -90,7 +107,7 @@ class ExternalMessagesTest {
 
         Task t = s.task(id);
         assertThat(t.state()).isEqualTo(TaskState.REJECTED);
-        assertThat(t.rejectionReason()).isEqualTo("CODE-2");
+        assertThat(t.rejectionReason()).isEqualTo("msg-2");
         assertThat(t.completedAt()).isNull();
     }
 
@@ -107,6 +124,11 @@ class ExternalMessagesTest {
         assertThat(t.state()).isEqualTo(TaskState.COMPLETED);
         assertThat(t.discrepancy()).isTrue();
         assertThat(t.lastSequence()).isEqualTo(4);
+        // the operator must see what the external system actually said
+        assertThat(t.externalResultOutcome()).isEqualTo(ResultOutcome.FAILED);
+        assertThat(t.externalResultCode()).isEqualTo("CODE-4");
+        assertThat(t.externalResultReceivedAt()).isNotNull();
+        assertThat(s.system.appCount("select count(*) from audit_log where task_id = ? and action = 'RESULT_CONFLICTS_WITH_FINAL' and details ->> 'resultCode' = 'CODE-4'", id)).isEqualTo(1);
     }
 
     @Test
@@ -137,6 +159,43 @@ class ExternalMessagesTest {
         assertThat(t.discrepancy()).isFalse();
         assertThat(t.version()).as("T11a does not change the version").isEqualTo(version);
         assertThat(t.lastSequence()).isEqualTo(1);
+    }
+
+    @Test
+    void callbackKeepsItsInboundReferenceAndStatusCheckHasNone() {
+        UUID id = s.newTask();
+        UUID inbound = s.insertInbound(id);
+        ExternalMessage callback = new ExternalMessage(UUID.randomUUID(), id, 1, MessageKind.PROGRESS, null, null, null,
+                MessageSource.CALLBACK, inbound, "system:inbound");
+
+        assertThat(s.messages.apply(callback)).isEqualTo(ApplyOutcome.APPLIED);
+        assertThat(s.messages.apply(s.result(id, 2, ResultOutcome.SUCCEEDED))).isEqualTo(ApplyOutcome.APPLIED);
+
+        assertThat(s.system.appCount("select count(*) from processed_message where source = 'CALLBACK' and inbound_id = ? and operation_key = ? and sequence = 1", inbound, id)).isEqualTo(1);
+        assertThat(s.system.appCount("select count(*) from processed_message where source = 'STATUS_CHECK' and inbound_id is null and sequence = 2")).isEqualTo(1);
+    }
+
+    @Test
+    void theApiRefusesACallbackWithoutAnInboundRecord() {
+        assertThatThrownBy(() -> new ExternalMessage(UUID.randomUUID(), UUID.randomUUID(), 1, MessageKind.PROGRESS, null, null, null,
+                MessageSource.CALLBACK, null, "system:inbound")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ExternalMessage(UUID.randomUUID(), UUID.randomUUID(), 1, MessageKind.PROGRESS, null, null, null,
+                MessageSource.STATUS_CHECK, UUID.randomUUID(), "system:dispatcher")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void theDatabaseRefusesACallbackWithoutAnInboundRecordAndAStatusCheckWithOne() {
+        UUID id = s.newTask();
+        UUID inbound = s.insertInbound(id);
+        String insert = "insert into processed_message (message_id, operation_key, sequence, source, inbound_id, decision, processed_at) values ('%s', '%s', 1, '%s', %s, 'APPLIED', now())";
+
+        assertThatThrownBy(() -> s.system.appExecute(insert.formatted(UUID.randomUUID(), id, "CALLBACK", "null")))
+                .hasMessageContaining("ck_processed_source_inbound");
+        assertThatThrownBy(() -> s.system.appExecute(insert.formatted(UUID.randomUUID(), id, "STATUS_CHECK", "'" + inbound + "'")))
+                .hasMessageContaining("ck_processed_source_inbound");
+        assertThatThrownBy(() -> s.system.appExecute(insert.formatted(UUID.randomUUID(), id, "WHATEVER", "null")))
+                .hasMessageContaining("source");
+        assertThat(s.system.appCount("select count(*) from processed_message")).isZero();
     }
 
     @Test
