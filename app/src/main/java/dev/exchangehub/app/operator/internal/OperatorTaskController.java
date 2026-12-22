@@ -5,6 +5,7 @@ import dev.exchangehub.app.common.ApiException;
 import dev.exchangehub.app.dispatch.DispatchHistory;
 import dev.exchangehub.app.dispatch.IntegrationHealth;
 import dev.exchangehub.app.dispatch.IntegrationStatus;
+import dev.exchangehub.app.inbound.InboundMessages;
 import dev.exchangehub.app.tasks.Task;
 import dev.exchangehub.app.tasks.Tasks;
 import java.util.LinkedHashMap;
@@ -30,12 +31,15 @@ class OperatorTaskController {
     private final DispatchHistory history;
     private final AuditLog audit;
     private final IntegrationHealth integration;
+    private final InboundMessages inbound;
 
-    OperatorTaskController(Tasks tasks, DispatchHistory history, AuditLog audit, IntegrationHealth integration) {
+    OperatorTaskController(Tasks tasks, DispatchHistory history, AuditLog audit, IntegrationHealth integration,
+                           InboundMessages inbound) {
         this.tasks = tasks;
         this.history = history;
         this.audit = audit;
         this.integration = integration;
+        this.inbound = inbound;
     }
 
     /** One shared alarm instead of one per task while the external system rejects our client token (H11). */
@@ -86,7 +90,7 @@ class OperatorTaskController {
         }
         out.put("allowedActions", List.of());
         out.put("attempts", history.attempts(taskId));
-        out.put("inboundMessages", List.of());
+        out.put("inboundMessages", inbound.forTask(taskId));
         out.put("audit", audit.forTask(taskId));
         return out;
     }
