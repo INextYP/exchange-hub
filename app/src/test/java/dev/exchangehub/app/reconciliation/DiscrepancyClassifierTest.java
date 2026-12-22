@@ -13,7 +13,7 @@ import dev.exchangehub.app.tasks.ResultOutcome;
 import dev.exchangehub.app.tasks.Task;
 import dev.exchangehub.app.tasks.TaskState;
 import java.time.Instant;
-import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -36,10 +36,10 @@ class DiscrepancyClassifierTest {
                 done ? (s == State.COMPLETED ? ResultOutcome.SUCCEEDED : ResultOutcome.FAILED) : null, null, null);
     }
 
-    private static void expect(Optional<Finding> f, Type type, Action... actions) {
-        assertThat(f).isPresent();
-        assertThat(f.get().type()).isEqualTo(type);
-        assertThat(f.get().suggested()).containsExactly(actions);
+    private static void expect(List<Finding> f, Type type, Action... actions) {
+        assertThat(f).hasSize(1);
+        assertThat(f.getFirst().type()).isEqualTo(type);
+        assertThat(f.getFirst().suggested()).containsExactly(actions);
     }
 
     @Test
@@ -77,6 +77,45 @@ class DiscrepancyClassifierTest {
     void contradictingOutcomesAndDoubleExecution() {
         expect(DiscrepancyClassifier.classify(task(TaskState.COMPLETED, ResultOutcome.SUCCEEDED, null), op(State.FAILED, 1)), Type.OUTCOME_MISMATCH, Action.ACKNOWLEDGE);
         expect(DiscrepancyClassifier.classify(task(TaskState.REJECTED, ResultOutcome.FAILED, null), op(State.COMPLETED, 1)), Type.OUTCOME_MISMATCH, Action.ACKNOWLEDGE);
-        expect(DiscrepancyClassifier.classify(task(TaskState.ACCEPTED), op(State.COMPLETED, 2)), Type.MULTIPLE_EXECUTIONS, Action.ACKNOWLEDGE);
+        expect(DiscrepancyClassifier.classify(task(TaskState.COMPLETED, ResultOutcome.SUCCEEDED, null), op(State.COMPLETED, 2)), Type.MULTIPLE_EXECUTIONS, Action.ACKNOWLEDGE);
+    }
+
+    private static List<Type> types(List<Finding> f) {
+        return f.stream().map(Finding::type).toList();
+    }
+
+    @Test
+    void aDoubleExecutionDoesNotHideTheOtherFinding() {
+        List<Finding> f = DiscrepancyClassifier.classify(task(TaskState.ACCEPTED), op(State.COMPLETED, 2));
+        assertThat(types(f)).containsExactlyInAnyOrder(Type.RESULT_NOT_RECEIVED, Type.MULTIPLE_EXECUTIONS);
+        assertThat(f).filteredOn(x -> x.type() == Type.MULTIPLE_EXECUTIONS).singleElement()
+                .satisfies(x -> assertThat(x.suggested()).as("T19 is impossible on a task that is not final").isEmpty());
+        assertThat(types(DiscrepancyClassifier.classify(task(TaskState.COMPLETED, ResultOutcome.SUCCEEDED, null), op(State.FAILED, 2))))
+                .containsExactlyInAnyOrder(Type.OUTCOME_MISMATCH, Type.MULTIPLE_EXECUTIONS);
+    }
+
+    @Test
+    void rejectedAtSubmissionMatchesOnlyAnAbsentExternalOperation() {
+        Task refused = task(TaskState.REJECTED);
+        assertThat(DiscrepancyClassifier.classify(refused, null)).isEmpty();
+        expect(DiscrepancyClassifier.classify(refused, op(State.COMPLETED, 1)), Type.OUTCOME_MISMATCH, Action.ACKNOWLEDGE);
+        expect(DiscrepancyClassifier.classify(refused, op(State.FAILED, 1)), Type.OUTCOME_MISMATCH, Action.ACKNOWLEDGE);
+        expect(DiscrepancyClassifier.classify(refused, op(State.RECEIVED, 0)), Type.OUTCOME_MISMATCH, Action.ACKNOWLEDGE);
+    }
+
+    @Test
+    void aFinalTaskAgainstAnOperationThatWasNotExecutedIsAMismatch() {
+        expect(DiscrepancyClassifier.classify(task(TaskState.COMPLETED, ResultOutcome.SUCCEEDED, null), op(State.RECEIVED, 0)),
+                Type.OUTCOME_MISMATCH, Action.ACKNOWLEDGE);
+        expect(DiscrepancyClassifier.classify(task(TaskState.REJECTED, ResultOutcome.FAILED, null), op(State.RECEIVED, 0)),
+                Type.OUTCOME_MISMATCH, Action.ACKNOWLEDGE);
+    }
+
+    @Test
+    void fingerprintCoversTypeStatesAndExecutionCount() {
+        String base = DiscrepancyClassifier.fingerprint("MULTIPLE_EXECUTIONS", "COMPLETED", "COMPLETED", 2);
+        assertThat(DiscrepancyClassifier.fingerprint("MULTIPLE_EXECUTIONS", "COMPLETED", "COMPLETED", 3)).isNotEqualTo(base);
+        assertThat(DiscrepancyClassifier.fingerprint("OUTCOME_MISMATCH", "COMPLETED", "COMPLETED", 2)).isNotEqualTo(base);
+        assertThat(DiscrepancyClassifier.fingerprint("MULTIPLE_EXECUTIONS", "COMPLETED", "FAILED", 2)).isNotEqualTo(base);
     }
 }

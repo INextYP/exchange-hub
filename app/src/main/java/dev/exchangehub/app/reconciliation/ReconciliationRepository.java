@@ -69,10 +69,22 @@ class ReconciliationRepository {
         return jdbc.sql(ITEM + " where id = :id").param("id", id).query(ReconciliationRepository::item).optional();
     }
 
-    /** True when an operator already acknowledged this kind of difference for the task: it is not offered again. */
-    boolean acknowledged(UUID taskId, String type) {
-        return jdbc.sql("select count(*) from reconciliation_item where task_id = :t and type = :ty and resolved_action = 'ACKNOWLEDGE'")
-                .param("t", taskId).param("ty", type).query(Long.class).single() > 0;
+    /** "taskId|fingerprint" of every acknowledged row of the given tasks, in one query (see DiscrepancyClassifier.fingerprint). */
+    java.util.Set<String> acknowledgedFingerprints(java.util.Collection<UUID> taskIds) {
+        if (taskIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        return new java.util.HashSet<>(jdbc.sql("""
+                        select task_id, type, our_state, external_state, external_execution_count from reconciliation_item
+                        where resolved_action = 'ACKNOWLEDGE' and task_id = any(:ids)""")
+                .param("ids", taskIds.toArray(UUID[]::new))
+                .query((rs, n) -> taskFingerprint(rs.getObject("task_id", UUID.class), DiscrepancyClassifier.fingerprint(rs.getString("type"),
+                        rs.getString("our_state"), rs.getString("external_state"), (Integer) rs.getObject("external_execution_count"))))
+                .list());
+    }
+
+    static String taskFingerprint(UUID taskId, String fingerprint) {
+        return taskId + "|" + fingerprint;
     }
 
     /** Resolves the item only if nobody did before. @return false if it was already resolved */
@@ -94,7 +106,7 @@ class ReconciliationRepository {
         return new ItemRow(rs.getObject("id", UUID.class), rs.getObject("run_id", UUID.class), rs.getObject("task_id", UUID.class),
                 rs.getString("type"), rs.getString("our_state"), rs.getString("external_state"),
                 (Integer) rs.getObject("external_execution_count"), rs.getLong("task_version"),
-                Arrays.stream(rs.getString("suggested_actions").split(",")).collect(Collectors.toList()),
+                Arrays.stream(rs.getString("suggested_actions").split(",")).filter(a -> !a.isEmpty()).collect(Collectors.toList()),
                 rs.getString("resolved_action"), rs.getString("resolved_by"), r == null ? null : r.toInstant());
     }
 }

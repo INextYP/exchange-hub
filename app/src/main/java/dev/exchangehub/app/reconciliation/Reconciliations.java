@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -72,19 +73,29 @@ class Reconciliations {
         List<Task> scope = tasks.reconciliationScope(started.minus(FINAL_WINDOW), MAX_TASKS);
         Map<UUID, Operation> external = statuses.batch(scope.stream().map(Task::id).toList()); // 503: nothing stored
         UUID runId = ids.next();
+        // one query for the whole scope, outside the writing transaction
+        Set<String> acknowledged = repo.acknowledgedFingerprints(scope.stream().map(Task::id).toList());
         return tx.execute(s -> {
             List<ItemRow> items = new ArrayList<>();
+            int differing = 0;
             for (Task t : scope) {
                 Operation op = external.get(t.id());
-                Finding f = DiscrepancyClassifier.classify(t, op).orElse(null);
-                if (f == null || repo.acknowledged(t.id(), f.type().name())) {
-                    continue;
+                boolean any = false;
+                for (Finding f : DiscrepancyClassifier.classify(t, op)) {
+                    String ext = op == null ? null : op.state().name();
+                    Integer cnt = op == null ? null : op.executionCount();
+                    if (acknowledged.contains(ReconciliationRepository.taskFingerprint(t.id(), DiscrepancyClassifier.fingerprint(f.type().name(), t.state().name(), ext, cnt)))) {
+                        continue; // the operator acknowledged exactly this evidence; new evidence is a new row
+                    }
+                    any = true;
+                    items.add(new ItemRow(ids.next(), runId, t.id(), f.type().name(), t.state().name(), ext, cnt, t.version(),
+                            f.suggested().stream().map(Enum::name).toList(), null, null, null));
                 }
-                items.add(new ItemRow(ids.next(), runId, t.id(), f.type().name(), t.state().name(),
-                        op == null ? null : op.state().name(), op == null ? null : op.executionCount(), t.version(),
-                        f.suggested().stream().map(Enum::name).toList(), null, null, null));
+                if (any) {
+                    differing++;
+                }
             }
-            repo.insertRun(runId, started, clock.instant(), actor, scope.size(), scope.size() - items.size());
+            repo.insertRun(runId, started, clock.instant(), actor, scope.size(), scope.size() - differing);
             items.forEach(repo::insertItem);
             Map<String, Object> d = new LinkedHashMap<>();
             d.put("runId", runId);
@@ -119,9 +130,8 @@ class Reconciliations {
             if (!item.suggestedActions().contains(action.name())) {
                 throw ApiException.conflict("INVALID_TRANSITION", "Action " + action + " is not offered for " + item.type());
             }
-            Finding now = DiscrepancyClassifier.classify(t, op).orElse(null);
-            if (t.version() != expectedVersion || t.version() != item.taskVersion() || now == null
-                    || !now.type().name().equals(item.type()) || !sameExternal(item, op)) {
+            boolean stillThere = DiscrepancyClassifier.classify(t, op).stream().anyMatch(f -> f.type().name().equals(item.type()));
+            if (t.version() != expectedVersion || t.version() != item.taskVersion() || !stillThere || !sameExternal(item, op)) {
                 throw ApiException.conflict("RECONCILIATION_STALE", "The task or the external state changed since the row was produced; run the reconciliation again");
             }
             perform(actor, action, t, op, expectedVersion, comment);
@@ -136,6 +146,9 @@ class Reconciliations {
             d.put("type", item.type());
             d.put("action", action.name());
             d.put("externalState", op == null ? null : op.state().name());
+            if (action == Action.OPEN_DISCREPANCY_RESOLUTION) {
+                d.put("note", "row closed, nothing resolved on the task: resolve the stored result in the task card (T14/T15)");
+            }
             audit.record(AuditEntry.of(actor, "RECONCILIATION_ACTION").withTask(t.id()).withStates(t.state().name(), after.state().name())
                     .withReason(comment).withDetails(d));
             return item(repo.findItem(itemId).orElseThrow());
@@ -160,14 +173,21 @@ class Reconciliations {
                 }
             }
             case ACKNOWLEDGE -> {
-                if (t.state().isFinal()) {
-                    if (!t.discrepancy()) {
-                        machine.fire(t.id(), TaskTransition.DISCREPANCY_FLAGGED, TransitionRequest.by(actor).expectedVersion(version));
-                    }
-                    machine.fire(t.id(), TaskTransition.DISCREPANCY_RESOLVED, TransitionRequest.by(actor).reason(comment));
+                if (!t.state().isFinal()) {
+                    throw ApiException.conflict("INVALID_TRANSITION", "ACKNOWLEDGE applies only to COMPLETED and REJECTED tasks");
                 }
+                // spec §8: the flag is raised first (reason "reconciliation"), then T19 with the operator comment; both are in the history
+                if (!t.discrepancy()) {
+                    machine.fire(t.id(), TaskTransition.DISCREPANCY_FLAGGED, TransitionRequest.by(actor).expectedVersion(version).reason("reconciliation"));
+                }
+                machine.fire(t.id(), TaskTransition.DISCREPANCY_RESOLVED, TransitionRequest.by(actor).reason(comment));
             }
-            case OPEN_DISCREPANCY_RESOLUTION -> { /* the stored result is resolved in the task card (T14/T15); this is the trace */ }
+            case OPEN_DISCREPANCY_RESOLUTION -> {
+                if (!t.discrepancy()) {
+                    throw ApiException.conflict("INVALID_TRANSITION", "The task has no open discrepancy to resolve in its card");
+                }
+                // nothing changes on the task: the stored result is resolved in the task card (T14/T15)
+            }
         }
     }
 
