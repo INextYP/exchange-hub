@@ -1,7 +1,7 @@
 package dev.exchangehub.app.operator.internal;
 
 import dev.exchangehub.app.common.ApiException;
-import dev.exchangehub.app.dispatch.AttemptRecord;
+import dev.exchangehub.app.dispatch.AttemptSummary;
 import dev.exchangehub.app.dispatch.DispatchHistory;
 import dev.exchangehub.app.inbound.Quarantine;
 import dev.exchangehub.app.tasks.ProblemKind;
@@ -49,14 +49,15 @@ class ProblemQueueController {
         }
         TaskQueries.ProblemPage p = queries.problems(kind, clock.instant(), history.resultTimeout(), page, size);
         List<Map<String, Object>> items = new ArrayList<>();
+        var summaries = history.attemptSummaries(p.items().stream().map(i -> i.task().id()).toList());
         for (TaskQueries.ProblemItem i : p.items()) {
-            List<AttemptRecord> attempts = history.attempts(i.task().id());
+            AttemptSummary attempts = summaries.get(i.task().id());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("task", card.view(i.task()));
             m.put("problems", i.problems());
             m.put("since", i.since());
-            m.put("attempts", attempts.size());
-            m.put("lastError", attempts.isEmpty() ? null : attempts.getLast().errorDetail());
+            m.put("attempts", attempts == null ? 0 : attempts.count());
+            m.put("lastError", attempts == null ? null : attempts.lastError());
             items.add(m);
         }
         Map<String, Object> out = new LinkedHashMap<>();

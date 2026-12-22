@@ -37,6 +37,12 @@ public class DispatchHistory {
         return attempts.forTask(taskId);
     }
 
+    /** Attempt count and last error for many tasks in one query (the problem queue page); a task without attempts is absent. */
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, AttemptSummary> attemptSummaries(java.util.Collection<UUID> taskIds) {
+        return attempts.summaries(taskIds);
+    }
+
     @Transactional(readOnly = true)
     public Optional<Instant> firstAttemptAt(UUID taskId) {
         return attempts.firstStartedAt(taskId);
