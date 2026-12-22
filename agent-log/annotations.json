@@ -35,6 +35,27 @@
       "task": "Независимое ревью PR #2 (эмулятор) со свежим контекстом, комментариями в PR",
       "outcome": "done: 0 BLOCKER, 2 MAJOR, 13 MINOR, 3 NIT (+1 вопрос) комментариями в PR #2",
       "phase": "phase-3"
+    },
+    "a3ea877221377f635": {
+      "task": "PR3 feat/tasks-core: tasks (автомат, идемпотентность D01, похожие, статусы D02, единая точка применения внешнего сообщения), identity (вход/CSRF/роли), audit, fail-fast секретов; worktree .worktrees/tasks-core; затем исправления по ревью PR3 и H08 (профиль demo, источник в processed_message, IdGenerator)",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: PR3 + исправления по ревью и H08 (029ca4b → 1541b5e), приложение 62 и эмулятор 64 быстрых, приёмочные 14/57; проверено основной сессией"
+    },
+    "a94f85925da2d6494": {
+      "task": "ревью PR #3 свежим контекстом, комментарии в PR",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 0 BLOCKER, 1 MAJOR, 12 MINOR, 2 NIT комментариями в PR #3"
+    },
+    "acba3326847e3e49a": {
+      "task": "сверка фактов Docker/Compose/Temurin/runner-images по документации",
+      "model": "claude-opus-5-5",
+      "role": "web-fetch",
+      "phase": "3",
+      "outcome": "done: --wait/--wait-timeout, postgres:17, compose на раннерах подтверждены; плавающие теги Temurin 25 не подтверждены — проверено сборкой в CI"
     }
   }
 }
