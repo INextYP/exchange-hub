@@ -92,6 +92,8 @@
 | S-SEC-5 | — | supervisor1 карточка задания | `200`, `allowedActions` пуст |
 | S-SEC-6 | — | неверный пароль | `401` `BAD_CREDENTIALS`; в аудите неуспешный вход |
 | S-SEC-7 | задание есть | `GET` карточки оператора и `integration-status` инициатором, без входа, оператором, руководителем | 403 `FORBIDDEN`; 401 `UNAUTHENTICATED` (Problem Details); 200; 200 (H11) |
+| S-SEC-8 | задание `ACCEPTED` | результат и мусор с неверной подписью | оба 401 `INVALID_SIGNATURE` (подпись до разбора: мусор не `UNPARSEABLE`); состояние и версия не изменились; `processed_message` пуст; оба сырых в карантине `INVALID_SIGNATURE` (H13) |
+| S-SEC-9 | задание `ACCEPTED` | верно подписанное сообщение с `X-Timestamp` −301 с и +301 с; затем −300 с; затем повтор того же сообщения | 401 и 401, ничего не применено; на границе окна 200 `APPLIED`; повтор — 200 `DUPLICATE`, переход в `COMPLETED` в аудите один (H13) |
 
 ## Гонки (`ConcurrencyAcceptanceTest`)
 

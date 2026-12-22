@@ -128,4 +128,67 @@ class InboundAcceptanceTest extends AcceptanceTest {
                 .anySatisfy(i -> assertThat(i.get("reason").asString()).isEqualTo("PAYLOAD_TOO_LARGE"));
         assertThat(system.appCount("select max(octet_length(raw_body)) from inbound_message")).isEqualTo(64 * 1024);
     }
+
+    /** Posts a body signed for an explicit {@code X-Timestamp} (seconds), to test the replay window. */
+    private Api.Res postInboundAt(String body, long epochSecond) {
+        String ts = Long.toString(epochSecond);
+        return Api.anonymous().withoutCsrf().post("/api/inbound/results", body,
+                Map.of("X-Timestamp", ts, "X-Signature", sign(ts, body)));
+    }
+
+    @Test
+    void sSec8_signatureIsCheckedBeforeAnyProcessingAndAForgedResultChangesNothing() {
+        // H13.1: a bad signature is answered 401 before parsing; the message never reaches the apply step
+        setFaults("executionDelayMs", 600_000);
+        UUID id = createTask("CONTRACT-001");
+        pump();
+        assertThat(state(id)).isEqualTo("ACCEPTED");
+        long versionBefore = details(id).at("/task/version").asLong();
+
+        Api.Res forgedResult = postInbound(resultMessage(UUID.randomUUID(), id, 2, "RESULT", "SUCCEEDED"), false);
+        Api.Res forgedGarbage = postInbound("{ this is not json", false);
+
+        assertThat(forgedResult.status()).as("%s", forgedResult).isEqualTo(401);
+        assertThat(forgedResult.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
+        assertThat(forgedGarbage.status()).as("signature first: garbage with a bad signature is 401, not a parse result: %s",
+                forgedGarbage).isEqualTo(401);
+        assertThat(forgedGarbage.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
+        assertThat(state(id)).as("a forged result never changes the task").isEqualTo("ACCEPTED");
+        assertThat(details(id).at("/task/version").asLong()).isEqualTo(versionBefore);
+        assertThat(system.appCount("select count(*) from processed_message")).as("nothing reached the apply step").isZero();
+        assertThat(system.appCount("select count(*) from inbound_message where quarantine_reason = 'INVALID_SIGNATURE'"))
+                .as("both kept raw in quarantine for the operator").isEqualTo(2);
+        assertThat(system.appCount("select count(*) from inbound_message where quarantine_reason = 'UNPARSEABLE'"))
+                .as("the forged garbage was never parsed").isZero();
+    }
+
+    @Test
+    void sSec9_aReplayedSignedMessageOutsideTheTimeWindowIsRejected() {
+        // H13.6: a correctly signed but old (or future) X-Timestamp is a replay, rejected like a bad signature (±300 s, Clock)
+        setFaults("executionDelayMs", 600_000);
+        UUID id = createTask("CONTRACT-001");
+        pump();
+        long now = now().getEpochSecond();
+        String body = resultMessage(UUID.randomUUID(), id, 2, "RESULT", "SUCCEEDED");
+
+        Api.Res tooOld = postInboundAt(body, now - 301);
+        Api.Res fromTheFuture = postInboundAt(body, now + 301);
+
+        assertThat(tooOld.status()).as("%s", tooOld).isEqualTo(401);
+        assertThat(tooOld.at("/code").asString()).isEqualTo("INVALID_SIGNATURE");
+        assertThat(fromTheFuture.status()).as("%s", fromTheFuture).isEqualTo(401);
+        assertThat(state(id)).isEqualTo("ACCEPTED");
+        assertThat(system.appCount("select count(*) from processed_message")).isZero();
+
+        Api.Res onTheEdge = postInboundAt(body, now - 300);
+        assertThat(onTheEdge.status()).as("inside the window: %s", onTheEdge).isEqualTo(200);
+        assertThat(onTheEdge.at("/status").asString()).isEqualTo("APPLIED");
+        assertThat(state(id)).isEqualTo("COMPLETED");
+
+        // the same signed message replayed inside the window changes nothing: deduplicated by messageId
+        Api.Res replay = postInboundAt(body, now - 10);
+        assertThat(replay.status()).isEqualTo(200);
+        assertThat(replay.at("/status").asString()).isEqualTo("DUPLICATE");
+        assertThat(list(details(id).at("/audit"))).filteredOn(a -> "COMPLETED".equals(a.path("toState").asString())).hasSize(1);
+    }
 }
