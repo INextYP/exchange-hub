@@ -74,8 +74,9 @@ public class Quarantine {
 
     /**
      * H16: a result stuck in {@code PROCESSING_FAILED} is processed again after the defect was fixed. The raw message goes back
-     * to RECEIVED with the attempt counter at 0 and the audit entry is written in the same transaction; then the message is
-     * processed at once through the usual path ({@code ExternalMessages.apply}: dedup by messageId, order by sequence). That runs
+     * to RECEIVED and is claimed in the same update, the way the background reprocessor claims a row: attempt 1 counted and
+     * {@code next_process_at} a backoff ahead, so the reprocessor cannot take it while the operator's processing runs. The audit
+     * entry is written in the same transaction; then the message is processed at once through the usual path ({@code ExternalMessages.apply}: dedup by messageId, order by sequence). That runs
      * outside the first transaction, so a failing apply cannot roll the reset and the audit back. If it fails again the message
      * stays RECEIVED, is retried in the background and returns to quarantine after the attempt limit.
      *
@@ -87,11 +88,12 @@ public class Quarantine {
         byte[] body = tx.execute(s -> {
             Instant now = clock.instant();
             var reset = jdbc.sql("""
-                            update inbound_message set status = 'RECEIVED', process_attempts = 0, next_process_at = null, decision = null,
+                            update inbound_message set status = 'RECEIVED', process_attempts = 1, next_process_at = :lease, decision = null,
                                 processed_at = null, quarantine_reason = null, quarantine_detail = null
                             where id = :id and status = 'QUARANTINED' and quarantine_reason = 'PROCESSING_FAILED' and resolved_at is null
                             returning raw_body""")
-                    .param("id", id).query((rs, i) -> rs.getBytes("raw_body")).optional();
+                    .param("id", id).param("lease", OffsetDateTime.ofInstant(now.plus(InboundReprocessor.backoff(1)), ZoneOffset.UTC))
+                    .query((rs, i) -> rs.getBytes("raw_body")).optional();
             if (reset.isEmpty()) {
                 Item item = jdbc.sql("select " + COLUMNS + " from inbound_message where id = :id and status = 'QUARANTINED'").param("id", id)
                         .query((rs, i) -> map(rs)).optional().orElse(null);
@@ -110,7 +112,7 @@ public class Quarantine {
             audit.record(AuditEntry.of(actor, "QUARANTINE_REPROCESSED").withReason(comment.strip()).withDetails(details));
             return reset.get();
         });
-        return new Reprocessed(receiver.process(id, body, 1, false).status());
+        return new Reprocessed(receiver.process(id, body, 1, true).status());
     }
 
     @Transactional

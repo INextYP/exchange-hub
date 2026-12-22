@@ -353,4 +353,51 @@ class InboundReceiverTest {
             logger.detachAppender(appender);
         }
     }
+
+    @Test
+    void anOperatorReprocessClaimsTheRowSoTheBackgroundReprocessorCannotApplyItAtTheSameTime() throws Exception {
+        UUID task = newTask();
+        var ctx = system.app();
+        byte[] body = message(UUID.randomUUID(), task, 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8);
+        system.inboundFaults.failApply(Integer.MAX_VALUE);
+        assertThat(post(body).status()).isEqualTo(200);
+        InboundReprocessor reprocessor = ctx.getBean(InboundReprocessor.class);
+        for (int i = 0; i < ctx.getBean(InboundProperties.class).maxProcessAttempts(); i++) {
+            system.clock.advance(Duration.ofMinutes(11));
+            reprocessor.runOnce();
+        }
+        Quarantine quarantine = ctx.getBean(Quarantine.class);
+        UUID id = quarantine.page(false, 0, 10).items().getFirst().id();
+        system.inboundFaults.reset(); // the defect is fixed
+
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.atomic.AtomicBoolean operatorDone = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger backgroundApplied = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var operator = pool.submit(() -> {
+                start.await();
+                try {
+                    return quarantine.reprocess(id, "operator1", "Defect fixed, processing again").status();
+                } finally {
+                    operatorDone.set(true);
+                }
+            });
+            var background = pool.submit(() -> {
+                start.await();
+                do {
+                    backgroundApplied.addAndGet(reprocessor.runOnce());
+                } while (!operatorDone.get());
+                return null;
+            });
+            assertThat(operator.get()).as("the operator's own processing applied it").isEqualTo("APPLIED");
+            background.get();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(backgroundApplied.get()).as("the lease keeps the background reprocessor away").isZero();
+        assertThat(system.appCount("select count(*) from processed_message")).as("applied once").isEqualTo(1);
+        assertThat(system.appCount("select count(*) from audit_log where task_id = ? and action = 'PROGRESS_ACCEPTED'", task)).isEqualTo(1);
+    }
 }
