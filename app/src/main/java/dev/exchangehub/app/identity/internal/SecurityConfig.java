@@ -14,6 +14,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
 /**
@@ -24,16 +26,22 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 @EnableWebSecurity
 class SecurityConfig {
 
+    /** Double-submit cookie {@code XSRF-TOKEN}; shared with the login/logout controller, which rotates and clears it. */
+    @Bean
+    CsrfTokenRepository csrfTokenRepository() {
+        return CookieCsrfTokenRepository.withHttpOnlyFalse();
+    }
+
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, CsrfTokenRepository csrfTokenRepository) throws Exception {
         http
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRepository(csrfTokenRepository)
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         .ignoringRequestMatchers("/api/inbound/**"))
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -66,6 +74,11 @@ class SecurityConfig {
 
     private static void forbidden(HttpServletRequest req, HttpServletResponse res,
                                   org.springframework.security.access.AccessDeniedException e) throws java.io.IOException {
-        Problems.write(res, HttpStatus.FORBIDDEN, "FORBIDDEN", "Not allowed for your role or missing CSRF token", req.getRequestURI());
+        if (e instanceof CsrfException) {
+            Problems.write(res, HttpStatus.FORBIDDEN, "CSRF_TOKEN_INVALID",
+                    "CSRF token is missing or stale; fetch /api/auth/csrf and retry", req.getRequestURI());
+        } else {
+            Problems.write(res, HttpStatus.FORBIDDEN, "FORBIDDEN", "Not allowed for your role", req.getRequestURI());
+        }
     }
 }
