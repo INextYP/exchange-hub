@@ -30,4 +30,9 @@ final class Backoff {
         Duration asked = Duration.ofSeconds(retryAfterSeconds);
         return asked.compareTo(d) > 0 ? asked : d;
     }
+
+    /** As above, with the {@code Retry-After} capped at {@code maxRetryAfter}. Stub: red test first. */
+    static Duration delay(int n, Duration base, Duration cap, double r, Integer retryAfterSeconds, Duration maxRetryAfter) {
+        throw new UnsupportedOperationException("not implemented");
+    }
 }

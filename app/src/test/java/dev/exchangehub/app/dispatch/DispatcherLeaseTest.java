@@ -74,4 +74,20 @@ class DispatcherLeaseTest {
         assertThat(s.task(id).state()).isEqualTo(TaskState.ACCEPTED);
         assertThat(emulator.submissions(id)).isEqualTo(1);
     }
+
+    @Test
+    void aProgressMessageFromAStatusCheckGoesThroughTheSingleApplyEntryPoint() {
+        emulator.setFaults(java.util.Map.of("executionDelayMs", 600_000)); // accepted, PROGRESS exists, no result
+        UUID id = s.createTask();
+        s.system.dispatchFaults.crashAt(dev.exchangehub.app.dispatch.DispatchFaultInjector.Point.AFTER_CALL, 1);
+        s.dispatcher.runOnce();
+        s.system.clock.advance(Duration.ofSeconds(61));
+
+        s.dispatcher.runOnce(); // status check: latestResult is PROGRESS (sequence 1)
+
+        assertThat(s.task(id).state()).isEqualTo(TaskState.ACCEPTED);
+        assertThat(s.task(id).lastSequence()).as("applied like a pushed message").isEqualTo(1);
+        assertThat(s.system.appCount("select count(*) from processed_message where operation_key = ? and source = 'STATUS_CHECK' and sequence = 1", id))
+                .isEqualTo(1);
+    }
 }

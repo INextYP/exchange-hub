@@ -64,6 +64,14 @@ class OutcomeClassifiersTest {
         assertThat(SubmitOutcomeClassifier.classify(http(507))).isEqualTo(SubmitOutcomeClassifier.Class.OUTCOME_UNKNOWN);
     }
 
+    @Test
+    void submit_a200IsAcceptedOnlyWhenItSaysDuplicate() {
+        // a proxy or load balancer answering 200 with an HTML error page must not move the task to ACCEPTED
+        assertThat(SubmitOutcomeClassifier.classify(new Response(200, null, null))).isEqualTo(SubmitOutcomeClassifier.Class.OUTCOME_UNKNOWN);
+        assertThat(SubmitOutcomeClassifier.classify(http(200, "{\"duplicate\":false}"))).isEqualTo(SubmitOutcomeClassifier.Class.OUTCOME_UNKNOWN);
+        assertThat(SubmitOutcomeClassifier.classify(http(200, "{\"status\":\"ok\"}"))).isEqualTo(SubmitOutcomeClassifier.Class.OUTCOME_UNKNOWN);
+    }
+
     // ---- status check ------------------------------------------------------------------------------------
 
     @Test
@@ -92,8 +100,14 @@ class OutcomeClassifiersTest {
     }
 
     @Test
+    void status_ourTokenBeingRejectedIsAConfigurationErrorNotAPerTaskIntegrationError() {
+        assertThat(StatusOutcomeClassifier.classify(http(401))).isEqualTo(StatusOutcomeClassifier.Class.CONFIGURATION_ERROR);
+        assertThat(StatusOutcomeClassifier.classify(http(403))).isEqualTo(StatusOutcomeClassifier.Class.CONFIGURATION_ERROR);
+    }
+
+    @Test
     void status_otherClientErrorsAreIntegrationErrors() {
-        for (int status : new int[] {400, 401, 403, 405, 422}) {
+        for (int status : new int[] {400, 405, 422}) {
             assertThat(StatusOutcomeClassifier.classify(http(status))).as("status %d", status).isEqualTo(StatusOutcomeClassifier.Class.REQUEST_ERROR);
         }
     }

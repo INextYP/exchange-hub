@@ -120,4 +120,16 @@ class OutboxListenerTest {
         assertThat(s.outbox("task_id = ?", id)).isEqualTo(before);
         assertThat(s.outbox("task_id = ? and state = 'PENDING'", id)).isEqualTo(1);
     }
+
+    @Test
+    void aResubmitAfterNotFoundCarriesTheFailureCountSoTheTimeoutLoopBacksOff() {
+        UUID id = s.createTask();
+        s.machine.fire(id, TaskTransition.OUTCOME_BECAME_UNKNOWN, TransitionRequest.by("system:dispatcher"));
+        s.system.appExecute("update dispatch_outbox set kind = 'STATUS_CHECK', consecutive_failures = 3 where task_id = '" + id + "'");
+
+        s.machine.fire(id, TaskTransition.STATUS_NOT_FOUND_RESUBMIT, TransitionRequest.by("system:dispatcher"));
+
+        assertThat(s.outbox("task_id = ? and kind = 'SUBMIT' and state = 'PENDING' and consecutive_failures = 3 and next_attempt_at = ?", id,
+                Timestamp.from(s.system.clock.instant()))).as("sent now, but the pause counter is not reset").isEqualTo(1);
+    }
 }

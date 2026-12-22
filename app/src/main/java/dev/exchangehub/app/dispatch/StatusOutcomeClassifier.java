@@ -13,7 +13,9 @@ final class StatusOutcomeClassifier {
         /** No connection, timeout, 5xx, 429, 408: no answer yet (T16, pause). */
         TRANSIENT,
         /** Other 4xx: an integration error; T16 plus an attention flag at once. */
-        REQUEST_ERROR
+        REQUEST_ERROR,
+        /** 401/403: our own client token is rejected (H11); retried, shared alarm instead of a per-task flag. */
+        CONFIGURATION_ERROR
     }
 
     private StatusOutcomeClassifier() { }

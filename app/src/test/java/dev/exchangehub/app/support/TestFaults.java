@@ -21,9 +21,13 @@ public final class TestFaults {
     public static final class Dispatch implements DispatchFaultInjector {
         private final AtomicReference<Point> crashAt = new AtomicReference<>();
         private final AtomicInteger remaining = new AtomicInteger();
-        private volatile CountDownLatch pauseAtClaim;
+        private volatile Point pausePoint;
+        private volatile CountDownLatch pauseLatch;
         private volatile CountDownLatch pausedSignal;
-        private final java.util.concurrent.atomic.AtomicBoolean claimPaused = new java.util.concurrent.atomic.AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicBoolean paused = new java.util.concurrent.atomic.AtomicBoolean();
+        private volatile CountDownLatch barrier;
+        private final AtomicInteger barrierArrivals = new AtomicInteger();
+        private volatile int barrierParties;
 
         /** Crash the next {@code times} passes at {@code point}. */
         public void crashAt(Point point, int times) {
@@ -33,14 +37,34 @@ public final class TestFaults {
 
         /** Block the dispatcher after claim until {@link #release()} — used to test ATTEMPT_IN_FLIGHT. */
         public CountDownLatch pauseAfterClaim() {
+            return pauseAt(Point.AFTER_CLAIM);
+        }
+
+        /** Block the first worker inside the claim transaction (row locks held) until {@link #release()}. */
+        public CountDownLatch pauseInClaim() {
+            return pauseAt(Point.IN_CLAIM);
+        }
+
+        private CountDownLatch pauseAt(Point point) {
             pausedSignal = new CountDownLatch(1);
-            pauseAtClaim = new CountDownLatch(1);
-            claimPaused.set(false);
+            pauseLatch = new CountDownLatch(1);
+            paused.set(false);
+            pausePoint = point;
             return pausedSignal;
         }
 
+        /**
+         * The first {@code parties} workers that finish their claim wait for each other before calling out, so that
+         * all of them hold disjoint claims at the same moment (deterministic parallelism).
+         */
+        public void barrierAfterClaim(int parties) {
+            barrierParties = parties;
+            barrierArrivals.set(0);
+            barrier = new CountDownLatch(parties);
+        }
+
         public void release() {
-            CountDownLatch l = pauseAtClaim;
+            CountDownLatch l = pauseLatch;
             if (l != null) {
                 l.countDown();
             }
@@ -50,24 +74,38 @@ public final class TestFaults {
             crashAt.set(null);
             remaining.set(0);
             release();
-            pauseAtClaim = null;
+            pauseLatch = null;
             pausedSignal = null;
+            pausePoint = null;
+            barrier = null;
         }
 
         @Override
         public void at(Point point, UUID taskId) {
-            CountDownLatch pause = pauseAtClaim;
-            // only the first worker to claim is held; a second worker must be able to run meanwhile (lease takeover tests)
-            if (point == Point.AFTER_CLAIM && pause != null && claimPaused.compareAndSet(false, true)) {
+            CountDownLatch pause = pauseLatch;
+            // only the first worker to arrive is held; a second worker must be able to run meanwhile
+            if (pause != null && point == pausePoint && paused.compareAndSet(false, true)) {
                 pausedSignal.countDown();
-                try {
-                    pause.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+                await(pause);
+            }
+            CountDownLatch b = barrier;
+            if (b != null && point == Point.AFTER_CLAIM && barrierArrivals.incrementAndGet() <= barrierParties) {
+                b.countDown();
+                if (!await(b)) {
+                    throw new IllegalStateException("barrier: not all workers claimed in time");
                 }
             }
             if (point == crashAt.get() && remaining.getAndDecrement() > 0) {
                 throw new SimulatedCrash(point.name());
+            }
+        }
+
+        private static boolean await(CountDownLatch l) {
+            try {
+                return l.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
             }
         }
     }

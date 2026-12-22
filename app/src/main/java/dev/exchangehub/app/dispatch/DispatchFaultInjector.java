@@ -9,6 +9,8 @@ import java.util.UUID;
 public interface DispatchFaultInjector {
 
     enum Point {
+        /** inside transaction 1, locks on task and outbox row held, before the commit (proves SKIP LOCKED) */
+        IN_CLAIM,
         /** after transaction 1 (claim + lease + attempt row), before the HTTP call */
         AFTER_CLAIM,
         /** after the HTTP call returned, before transaction 2 records the outcome */

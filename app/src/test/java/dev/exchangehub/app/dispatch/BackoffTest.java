@@ -57,4 +57,14 @@ class BackoffTest {
     void firstFailureWithoutJitterRandomnessIsHalfTheBase() {
         assertThat(Backoff.delay(1, BASE, CAP, 0.0)).isEqualTo(Duration.ofSeconds(1));
     }
+
+    @Test
+    void retryAfterRaisesThePauseButIsCappedAtTheConfiguredMaximum() {
+        Duration max = Duration.ofMinutes(10);
+
+        assertThat(Backoff.delay(1, BASE, CAP, 0.0, 5, max)).as("asked for 5 s, own pause is 1 s").isEqualTo(Duration.ofSeconds(5));
+        assertThat(Backoff.delay(1, BASE, CAP, 0.0, null, max)).isEqualTo(Duration.ofSeconds(1));
+        assertThat(Backoff.delay(1, BASE, CAP, 0.0, 99_999_999, max)).as("a silly Retry-After cannot park a task for years").isEqualTo(max);
+        assertThat(Backoff.delay(12, BASE, CAP, 0.0, 400, max)).as("own pause is 150 s, the longer Retry-After of 400 s wins").isEqualTo(Duration.ofSeconds(400));
+    }
 }
