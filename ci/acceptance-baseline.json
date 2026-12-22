@@ -1,6 +1,6 @@
 {
   "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
-  "green": 50,
+  "green": 51,
   "tests": [
     "AccessControlAcceptanceTest.sSec1_initiatorCannotSeeSomeoneElsesTask",
     "AccessControlAcceptanceTest.sSec2_rolesDoNotMix",
@@ -34,12 +34,13 @@
     "InboundAcceptanceTest.sD05_12_garbageIsAnswered2xxSoItNeverStopsDeliveryOfRealResults",
     "InboundAcceptanceTest.sD05_13_oversizeSignedMessageIsQuarantinedWith200",
     "InboundAcceptanceTest.sD05_14_appDownForTenMinutesThenResultsStillArrive",
-    "InboundAcceptanceTest.sD05_4_garbageGoesToQuarantineWithRawBodyAndOperatorResolvesIt",
-    "InboundAcceptanceTest.sD05_5_invalidSignatureIsQuarantinedAndDoesNotBlockTheRealMessage",
+    "InboundAcceptanceTest.sD05_5_invalidSignatureIsRejectedUnstoredAndDoesNotBlockTheRealMessage",
     "InboundAcceptanceTest.sD05_6_crashBetweenRawSaveAndApplyIsRecoveredByRedelivery",
     "InboundAcceptanceTest.sD05_7_stuckReceivedMessagesAreReprocessedInBackground",
     "InboundAcceptanceTest.sD06_5_aResultPushedAfterAManualCloseRaisesTheDiscrepancyFlag",
     "InboundAcceptanceTest.sSec10_aFreshTimestampWithAnOldSignatureIsRejected",
+    "InboundAcceptanceTest.sSec11_aForgedBodyAbove64KbIsRejectedWith401AndNothingIsStored",
+    "InboundAcceptanceTest.sSec12_missingSignatureOrTimestampHeaderIs401AndCountedAsMissing",
     "InboundAcceptanceTest.sSec8_signatureIsCheckedBeforeAnyProcessingAndAForgedResultChangesNothing",
     "InboundAcceptanceTest.sSec9_aReplayedSignedMessageOutsideTheTimeWindowIsRejected",
     "IntegrationStatusAcceptanceTest.sIntegration1_rejectedTokenIsOneSharedAlarmTasksKeepRetryingAndLeaveWhenFixed",
