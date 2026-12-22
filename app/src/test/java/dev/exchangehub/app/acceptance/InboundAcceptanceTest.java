@@ -230,6 +230,7 @@ class InboundAcceptanceTest extends AcceptanceTest {
     void sD05_14_appDownForTenMinutesThenResultsStillArrive() {
         // H14.3: X-Timestamp is the send time of each attempt; the emulator re-signs every redelivery, so after an outage
         // longer than the 300 s window the redeliveries are inside the window again. No sleep: the MutableClock is advanced.
+        setFaults("executionDelayMs", 30_000); // the operation runs during the outage, not before it
         UUID id = createTask("CONTRACT-001");
         pump();
         assertThat(state(id)).as("PROGRESS arrived while the app was up").isEqualTo("ACCEPTED");

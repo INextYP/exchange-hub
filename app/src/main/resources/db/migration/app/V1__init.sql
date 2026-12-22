@@ -119,7 +119,7 @@ create table inbound_message (
     outcome            text,
     decision           text,
     decision_note      text,
-    quarantine_reason  text check (quarantine_reason in ('UNPARSEABLE', 'INVALID_SIGNATURE', 'UNKNOWN_OPERATION', 'SCHEMA_VIOLATION', 'PAYLOAD_TOO_LARGE')),
+    quarantine_reason  text check (quarantine_reason in ('UNPARSEABLE', 'UNKNOWN_OPERATION', 'SCHEMA_VIOLATION', 'PAYLOAD_TOO_LARGE')),
     quarantine_detail  text,
     resolved_by        text,
     resolved_at        timestamptz,

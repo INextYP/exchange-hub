@@ -39,7 +39,7 @@ class InboundController {
             throw tooLarge();
         }
         return Map.of("status", receiver.receive(body, request.getContentType(), request.getHeader("X-Timestamp"),
-                request.getHeader("X-Signature")).status());
+                request.getHeader("X-Signature"), request.getRemoteAddr()).status());
     }
 
     private static ApiException tooLarge() {

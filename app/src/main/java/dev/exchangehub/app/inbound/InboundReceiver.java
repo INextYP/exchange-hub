@@ -22,8 +22,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The receiving pipeline (spec 7.5, H07, H13). Order: signature and window (no database, no parsing) → the raw message is
- * stored in its own transaction (invalid signature: straight into quarantine, answer 401, nothing else happens) →
+ * The receiving pipeline (spec 7.5, H07, H13, H14). Order: signature and window (no database, no parsing; a rejected message
+ * is counted and logged, never stored, answer 401) → the raw message is stored in its own transaction →
  * parse → schema → one transaction that applies the message through {@link ExternalMessages#apply} and records the
  * decision on the raw row. Every stored message gets a 2xx except a bad signature or timestamp.
  *
@@ -42,17 +42,19 @@ class InboundReceiver {
     private final InboundProperties props;
     private final SignatureVerifier verifier;
     private final InboundFaultInjector faults;
+    private final SignatureRejections rejections;
     private final ExternalMessages messages;
     private final JdbcClient jdbc;
     private final Clock clock;
     private final TransactionTemplate own;
     private final TransactionTemplate joined;
 
-    InboundReceiver(InboundProperties props, SignatureVerifier verifier, InboundFaultInjector faults, ExternalMessages messages,
+    InboundReceiver(InboundProperties props, SignatureVerifier verifier, InboundFaultInjector faults, SignatureRejections rejections, ExternalMessages messages,
                     JdbcClient jdbc, Clock clock, PlatformTransactionManager tm) {
         this.props = props;
         this.verifier = verifier;
         this.faults = faults;
+        this.rejections = rejections;
         this.messages = messages;
         this.jdbc = jdbc;
         this.clock = clock;
@@ -65,7 +67,7 @@ class InboundReceiver {
         return OffsetDateTime.ofInstant(i, ZoneOffset.UTC);
     }
 
-    Receipt receive(byte[] body, String contentType, String timestamp, String signature) {
+    Receipt receive(byte[] body, String contentType, String timestamp, String signature, String remoteAddress) {
         Instant now = clock.instant();
         Map<String, String> headers = new LinkedHashMap<>();
         putIfPresent(headers, "X-Timestamp", timestamp);
@@ -74,16 +76,17 @@ class InboundReceiver {
 
         SignatureVerifier.Result check = verifier.verify(body, timestamp, signature, now);
         if (!check.valid()) {
-            own.executeWithoutResult(s -> insert(UUID.randomUUID(), now, body, headers, "QUARANTINED", false, "INVALID_SIGNATURE", check.name()));
+            // H14: nothing is stored, so a flood of forged requests cannot fill the table; it is counted and logged without the body
+            rejections.record(check, remoteAddress, timestamp, body.length);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_SIGNATURE", "Signature or timestamp is invalid");
         }
         if (body.length > props.maxBodyBytes()) {
-            own.executeWithoutResult(s -> insert(UUID.randomUUID(), now, body, headers, "QUARANTINED", true, "PAYLOAD_TOO_LARGE",
+            own.executeWithoutResult(s -> insert(UUID.randomUUID(), now, body, headers, "QUARANTINED", "PAYLOAD_TOO_LARGE",
                     body.length + " bytes, stored the first " + props.maxBodyBytes()));
             return new Receipt("QUARANTINED");
         }
         UUID id = UUID.randomUUID();
-        own.executeWithoutResult(s -> insert(id, now, body, headers, "RECEIVED", true, null, null));
+        own.executeWithoutResult(s -> insert(id, now, body, headers, "RECEIVED", null, null));
         faults.at(InboundFaultInjector.Point.AFTER_RAW_SAVE);
         return process(id, body);
     }
@@ -123,11 +126,9 @@ class InboundReceiver {
 
     void quarantine(UUID inboundId, String reason, String detail) {
         own.executeWithoutResult(s -> jdbc.sql("""
-                        update inbound_message set status = 'QUARANTINED', decision = :decision, quarantine_reason = :reason, quarantine_detail = :detail,
-                            signature_valid = :sig, processed_at = :now where id = :id and status = 'RECEIVED'""")
-                .param("decision", "INVALID_SIGNATURE".equals(reason) ? "INVALID_SIGNATURE" : "QUARANTINED").param("reason", reason)
-                .param("detail", detail).param("sig", !"INVALID_SIGNATURE".equals(reason)).param("now", ts(clock.instant())).param("id", inboundId)
-                .update());
+                        update inbound_message set status = 'QUARANTINED', decision = 'QUARANTINED', quarantine_reason = :reason,
+                            quarantine_detail = :detail, processed_at = :now where id = :id and status = 'RECEIVED'""")
+                .param("reason", reason).param("detail", detail).param("now", ts(clock.instant())).param("id", inboundId).update());
     }
 
     static String note(ApplyOutcome outcome) {
@@ -140,7 +141,7 @@ class InboundReceiver {
         };
     }
 
-    private void insert(UUID id, Instant at, byte[] body, Map<String, String> headers, String status, boolean signatureValid, String reason, String detail) {
+    private void insert(UUID id, Instant at, byte[] body, Map<String, String> headers, String status, String reason, String detail) {
         byte[] stored = body.length > props.maxBodyBytes() ? Arrays.copyOf(body, props.maxBodyBytes()) : body;
         boolean quarantined = "QUARANTINED".equals(status);
         jdbc.sql("""
@@ -148,8 +149,8 @@ class InboundReceiver {
                             quarantine_reason, quarantine_detail, processed_at)
                         values (:id, :at, :body, :ct, cast(:headers as jsonb), :status, :sig, :decision, :reason, :detail, :processedAt)""")
                 .param("id", id).param("at", ts(at)).param("body", stored).param("ct", headers.get("Content-Type"))
-                .param("headers", JSON.writeValueAsString(headers)).param("status", status).param("sig", signatureValid)
-                .param("decision", !quarantined ? null : "INVALID_SIGNATURE".equals(reason) ? "INVALID_SIGNATURE" : "QUARANTINED")
+                .param("headers", JSON.writeValueAsString(headers)).param("status", status).param("sig", true)
+                .param("decision", quarantined ? "QUARANTINED" : null)
                 .param("reason", reason).param("detail", detail).param("processedAt", quarantined ? ts(at) : null)
                 .update();
     }
