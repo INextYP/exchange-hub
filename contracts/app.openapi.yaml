@@ -633,7 +633,8 @@ paths:
                 properties:
                   status:
                     type: string
-                    enum: [APPLIED, DUPLICATE, STALE, IGNORED_FINAL, RECORDED_DISCREPANCY, QUARANTINED]
+                    description: 'RECEIVED: stored; applying failed and the background reprocessor retries it with a growing pause, then quarantines it (`PROCESSING_FAILED`).'
+                    enum: [APPLIED, DUPLICATE, STALE, IGNORED_FINAL, RECORDED_DISCREPANCY, QUARANTINED, RECEIVED]
         '401':
           description: 'Invalid signature, missing headers or X-Timestamp outside +-300 s (`INVALID_SIGNATURE`). Checked before any processing; the message is NOT stored (H14) - only counted (`inbound.signature.rejected`) and logged without the body.'
           content:
@@ -645,12 +646,12 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '503':
-          description: 'The message is stored but could not be processed (`INBOUND_PROCESSING_FAILED`; any failure after the raw save, including a rejected state transition). The record stays RECEIVED and is processed again; the sender redelivers. A stored message never gets a 4xx.'
+          description: 'The raw message itself could not be stored (`INBOUND_STORE_FAILED`); nothing is kept and the sender redelivers. Never used once the message is stored: a stored message is answered 2xx (`RECEIVED` when applying failed) or 401 for the signature only.'
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '5XX':
-          description: Other receiver failure; the raw record may stay RECEIVED and is reprocessed. The sender redelivers.
+          description: Other receiver failure (the raw message could not be stored). The sender redelivers.
 
 components:
   securitySchemes:
@@ -689,7 +690,7 @@ components:
             Machine-readable code. 400: MALFORMED_REQUEST. 401: UNAUTHENTICATED, BAD_CREDENTIALS, INVALID_SIGNATURE.
             403: FORBIDDEN (role), CSRF_TOKEN_INVALID (missing or stale CSRF token; the client fetches /api/auth/csrf and retries). 404: NOT_FOUND, DEMO_DISABLED. 405: METHOD_NOT_ALLOWED. 406: NOT_ACCEPTABLE. 415: UNSUPPORTED_MEDIA_TYPE. 409: STALE_VERSION, INVALID_TRANSITION, ATTEMPT_IN_FLIGHT,
             RECONCILIATION_STALE, ALREADY_RESOLVED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
-            KEEP_CLOSED_NOT_ALLOWED. 503: EXTERNAL_UNAVAILABLE, INBOUND_PROCESSING_FAILED.
+            KEEP_CLOSED_NOT_ALLOWED. 503: EXTERNAL_UNAVAILABLE, INBOUND_STORE_FAILED.
         errors:
           type: array
           items:
@@ -931,7 +932,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         receivedAt: { type: string, format: date-time }
-        reason: { type: string, enum: [UNPARSEABLE, UNKNOWN_OPERATION, SCHEMA_VIOLATION, PAYLOAD_TOO_LARGE] }
+        reason: { type: string, enum: [UNPARSEABLE, UNKNOWN_OPERATION, SCHEMA_VIOLATION, PAYLOAD_TOO_LARGE, PROCESSING_FAILED] }
         detail: { type: [string, 'null'] }
         rawBody: { type: string }
         headers: { type: object, additionalProperties: { type: string } }

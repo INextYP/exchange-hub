@@ -146,9 +146,21 @@ class InboundReceiverTest {
 
     /** The real receiver wired to a {@link ExternalMessages} whose {@code apply} fails for the given operation key. */
     private InboundReceiver receiverFailingFor(UUID operationKey, RuntimeException failure) {
+        return receiverFailingFor(operationKey, failure, Integer.MAX_VALUE);
+    }
+
+    /** As above, but only the first {@code times} calls fail; later ones go to the real implementation. */
+    private InboundReceiver receiverFailingFor(UUID operationKey, RuntimeException failure, int times) {
         var ctx = system.app();
-        ExternalMessages failing = Mockito.mock(ExternalMessages.class, AdditionalAnswers.delegatesTo(ctx.getBean(ExternalMessages.class)));
-        Mockito.doThrow(failure).when(failing).apply(Mockito.argThat(m -> m != null && operationKey.equals(m.operationKey())));
+        ExternalMessages real = ctx.getBean(ExternalMessages.class);
+        ExternalMessages failing = Mockito.mock(ExternalMessages.class, AdditionalAnswers.delegatesTo(real));
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        Mockito.doAnswer(inv -> {
+            if (calls.getAndIncrement() < times) {
+                throw failure;
+            }
+            return real.apply(inv.getArgument(0));
+        }).when(failing).apply(Mockito.argThat(m -> m != null && operationKey.equals(m.operationKey())));
         return new InboundReceiver(ctx.getBean(InboundProperties.class), ctx.getBean(SignatureVerifier.class), InboundFaultInjector.NONE,
                 ctx.getBean(SignatureRejections.class), failing, ctx.getBean(JdbcClient.class), system.clock, ctx.getBean(PlatformTransactionManager.class));
     }
@@ -158,20 +170,88 @@ class InboundReceiverTest {
         receiver.receive(body, "application/json", ts, sign(ts, body), "127.0.0.1");
     }
 
+    private static InboundReceiver.Receipt receiveOk(InboundReceiver receiver, byte[] body, long epochSecond) throws Exception {
+        String ts = Long.toString(epochSecond);
+        return receiver.receive(body, "application/json", ts, sign(ts, body), "127.0.0.1");
+    }
+
     @Test
-    void aFailureInApplyIsA503AndLeavesTheRecordReceivedSoTheSenderRedelivers() throws Exception {
-        // H07: a stored message never gets 4xx. ApiException from the state machine (409, 404, 422) must not reach the sender as such.
+    void aFailureInApplyIsAnswered200ReceivedAndTheRowIsScheduledForRetry() throws Exception {
+        // H15: a stored message never gets 4xx or 5xx; INVALID_TRANSITION does not heal by redelivery
         UUID task = newTask();
         InboundReceiver receiver = receiverFailingFor(task, ApiException.conflict("INVALID_TRANSITION", "no such transition"));
         byte[] body = message(UUID.randomUUID(), task, 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8);
 
+        InboundReceiver.Receipt receipt = receiveOk(receiver, body, system.clock.instant().getEpochSecond());
+
+        assertThat(receipt.status()).isEqualTo("RECEIVED");
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED' and process_attempts = 1 and next_process_at > ?",
+                java.sql.Timestamp.from(system.clock.instant()))).isEqualTo(1);
+        assertThat(system.appCount("select count(*) from processed_message")).as("the apply transaction rolled back").isZero();
+    }
+
+    @Test
+    void aMessageThatKeepsFailingIsQuarantinedAfterTheMaximumOfAttemptsAndNotPickedUpAgain() throws Exception {
+        UUID task = newTask();
+        InboundReceiver receiver = receiverFailingFor(task, ApiException.conflict("INVALID_TRANSITION", "no such transition"));
+        byte[] body = message(UUID.randomUUID(), task, 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8);
+        receiveOk(receiver, body, system.clock.instant().getEpochSecond()); // attempt 1
+        var ctx = system.app();
+        InboundReprocessor reprocessor = new InboundReprocessor(ctx.getBean(JdbcClient.class), system.clock, ctx.getBean(InboundProperties.class), receiver);
+        int max = ctx.getBean(InboundProperties.class).maxProcessAttempts();
+
+        for (int attempt = 2; attempt < max; attempt++) {
+            system.clock.advance(Duration.ofMinutes(11));
+            assertThat(reprocessor.runOnce()).isZero();
+            assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED' and process_attempts = ?", attempt)).isEqualTo(1);
+        }
+        system.clock.advance(Duration.ofMinutes(11));
+        assertThat(reprocessor.runOnce()).as("the last attempt moves it to quarantine").isEqualTo(1);
+
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'QUARANTINED' and quarantine_reason = 'PROCESSING_FAILED' "
+                + "and quarantine_detail like '%INVALID_TRANSITION%'")).isEqualTo(1);
+        system.clock.advance(Duration.ofDays(1));
+        assertThat(reprocessor.runOnce()).as("never retried again").isZero();
+        assertThat(system.appCount("select count(*) from processed_message")).isZero();
+        Quarantine.Page page = ctx.getBean(Quarantine.class).page(false, 0, 10);
+        assertThat(page.items()).extracting(Quarantine.Item::reason).containsExactly("PROCESSING_FAILED");
+    }
+
+    @Test
+    void aMessageThatFailsOnceIsAppliedExactlyOnceByTheReprocessor() throws Exception {
+        UUID task = newTask();
+        InboundReceiver receiver = receiverFailingFor(task, ApiException.conflict("INVALID_TRANSITION", "transient"), 1);
+        byte[] body = message(UUID.randomUUID(), task, 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8);
+        assertThat(receiveOk(receiver, body, system.clock.instant().getEpochSecond()).status()).isEqualTo("RECEIVED");
+        var ctx = system.app();
+        InboundReprocessor reprocessor = new InboundReprocessor(ctx.getBean(JdbcClient.class), system.clock, ctx.getBean(InboundProperties.class), receiver);
+
+        system.clock.advance(Duration.ofMinutes(2));
+        assertThat(reprocessor.runOnce()).isEqualTo(1);
+        assertThat(reprocessor.runOnce()).isZero();
+
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'PROCESSED' and decision = 'APPLIED'")).isEqualTo(1);
+        assertThat(system.appCount("select count(*) from processed_message")).isEqualTo(1);
+        assertThat(system.appCount("select count(*) from audit_log where task_id = ? and action = 'PROGRESS_ACCEPTED'", task)).isEqualTo(1);
+    }
+
+    @Test
+    void aFailureToStoreTheRawMessageIs503AndNothingIsKept() throws Exception {
+        // the simplest honest way: the transaction manager used for the raw insert refuses to open a transaction, as when the
+        // database is down. The signature check before it needs no database, so a valid message reaches the insert.
+        var ctx = system.app();
+        PlatformTransactionManager broken = Mockito.mock(PlatformTransactionManager.class);
+        Mockito.when(broken.getTransaction(Mockito.any())).thenThrow(new org.springframework.transaction.CannotCreateTransactionException("db down"));
+        InboundReceiver receiver = new InboundReceiver(ctx.getBean(InboundProperties.class), ctx.getBean(SignatureVerifier.class), InboundFaultInjector.NONE,
+                ctx.getBean(SignatureRejections.class), ctx.getBean(ExternalMessages.class), ctx.getBean(JdbcClient.class), system.clock, broken);
+        byte[] body = message(UUID.randomUUID(), newTask(), 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8);
+
         ApiException e = org.junit.jupiter.api.Assertions.assertThrows(ApiException.class,
-                () -> receive(receiver, body, system.clock.instant().getEpochSecond()));
+                () -> receiveOk(receiver, body, system.clock.instant().getEpochSecond()));
 
         assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(e.code()).isEqualTo("INBOUND_PROCESSING_FAILED");
-        assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED'")).isEqualTo(1);
-        assertThat(system.appCount("select count(*) from processed_message")).as("the apply transaction rolled back").isZero();
+        assertThat(e.code()).isEqualTo("INBOUND_STORE_FAILED");
+        assertThat(system.appCount("select count(*) from inbound_message")).isZero();
     }
 
     @Test

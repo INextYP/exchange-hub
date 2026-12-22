@@ -84,33 +84,57 @@ class InboundReceiver {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_SIGNATURE", "Signature or timestamp is invalid");
         }
         if (body.length > props.maxBodyBytes()) {
-            own.executeWithoutResult(s -> insert(UUID.randomUUID(), now, body, headers, "QUARANTINED", "PAYLOAD_TOO_LARGE",
-                    body.length + " bytes, stored the first " + props.maxBodyBytes()));
+            store(UUID.randomUUID(), now, body, headers, "QUARANTINED", "PAYLOAD_TOO_LARGE", body.length + " bytes, stored the first " + props.maxBodyBytes());
             return new Receipt("QUARANTINED");
         }
         UUID id = UUID.randomUUID();
-        own.executeWithoutResult(s -> insert(id, now, body, headers, "RECEIVED", null, null));
+        store(id, now, body, headers, "RECEIVED", null, null);
+        // a simulated crash is thrown here, outside process(): it is "no response", never a handled failure (H15)
         faults.at(InboundFaultInjector.Point.AFTER_RAW_SAVE);
-        return process(id, body);
+        return process(id, body, 1, false);
+    }
+
+    /** The only 503 of the pipeline: the raw message itself could not be stored, so nothing is kept and the sender must redeliver. */
+    private void store(UUID id, Instant at, byte[] body, Map<String, String> headers, String status, String reason, String detail) {
+        try {
+            own.executeWithoutResult(s -> insert(id, at, body, headers, status, reason, detail));
+        } catch (RuntimeException e) {
+            log.error("the raw inbound message {} could not be stored ({})", id, e.getClass().getSimpleName());
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "INBOUND_STORE_FAILED", "The message could not be stored; redeliver it");
+        }
     }
 
     /**
-     * Parse, check and apply a stored RECEIVED row. Used by the request path and by {@link InboundReprocessor}. Any failure
+     * Parse, check and apply a stored RECEIVED row. Used by the request path and by {@link InboundReprocessor}. A failure
      * (including an {@link ApiException} of the state machine: 409, 404, 422) leaves the row RECEIVED, since the apply
-     * transaction has rolled back by the time it is caught here, and becomes {@code 503 INBOUND_PROCESSING_FAILED}: a stored
-     * message never gets a 4xx, or the sender would stop redelivering (H07). The log line carries the id and the code, no body.
+     * transaction has rolled back by the time it is caught here, and is answered like a success: 2xx {@code RECEIVED}
+     * (H15: stored means 2xx; a state-machine error does not heal by redelivery). The background reprocessor retries with a
+     * growing pause; after {@code max-process-attempts} the row goes to quarantine {@code PROCESSING_FAILED}.
+     *
+     * @param attempt the number of this attempt, counting the request-path one
+     * @param claimed true when the caller (the reprocessor) has already counted the attempt and set the next time
      */
-    Receipt process(UUID inboundId, byte[] body) {
+    Receipt process(UUID inboundId, byte[] body, int attempt, boolean claimed) {
         try {
             return processStored(inboundId, body);
         } catch (RuntimeException e) {
             String code = e instanceof ApiException a ? a.code() : e.getClass().getSimpleName();
             if (e instanceof ApiException) {
-                log.warn("processing of inbound message {} failed ({}), it stays RECEIVED", inboundId, code);
+                log.warn("processing of inbound message {} failed ({}), attempt {}", inboundId, code, attempt);
             } else {
-                log.warn("processing of inbound message {} failed ({}), it stays RECEIVED", inboundId, code, e);
+                log.warn("processing of inbound message {} failed ({}), attempt {}", inboundId, code, attempt, e);
             }
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "INBOUND_PROCESSING_FAILED", "The message is stored and will be processed again");
+            if (attempt >= props.maxProcessAttempts()) {
+                log.warn("inbound message {} goes to quarantine after {} attempts (last error {})", inboundId, attempt, code);
+                quarantine(inboundId, "PROCESSING_FAILED", "last error " + code + " after " + attempt + " attempts");
+                return new Receipt("QUARANTINED");
+            }
+            if (!claimed) {
+                Instant now = clock.instant();
+                jdbc.sql("update inbound_message set process_attempts = :n, next_process_at = :next where id = :id and status = 'RECEIVED'")
+                        .param("n", attempt).param("next", ts(now.plus(InboundReprocessor.backoff(attempt)))).param("id", inboundId).update();
+            }
+            return new Receipt("RECEIVED");
         }
     }
 

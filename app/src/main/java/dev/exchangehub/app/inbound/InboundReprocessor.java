@@ -76,10 +76,11 @@ public class InboundReprocessor {
                 continue; // another instance took it
             }
             try {
-                receiver.process(row.id(), row.body());
-                done++;
+                if (!"RECEIVED".equals(receiver.process(row.id(), row.body(), row.attempts() + 1, true).status())) {
+                    done++;
+                }
             } catch (RuntimeException e) {
-                log.warn("reprocessing of inbound message {} failed (attempt {}), it stays RECEIVED: {}", row.id(), row.attempts() + 1, e.getMessage());
+                log.warn("reprocessing of inbound message {} failed (attempt {}), it stays RECEIVED: {}", row.id(), row.attempts() + 1, e.getClass().getSimpleName());
             }
         }
         return done;

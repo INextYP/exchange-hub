@@ -16,4 +16,5 @@ record InboundProperties(
         @DefaultValue("1048576") int maxAcceptedBytes,
         @DefaultValue("60s") Duration reprocessAfter,
         @DefaultValue("true") boolean schedulerEnabled,
-        @DefaultValue("30s") Duration reprocessPoll) { }
+        @DefaultValue("30s") Duration reprocessPoll,
+        @DefaultValue("5") int maxProcessAttempts) { }
