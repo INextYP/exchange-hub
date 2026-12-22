@@ -38,6 +38,7 @@ public final class TestSystem {
             new String[] {"initiator1", "Инициатор Один", "INITIATOR"},
             new String[] {"initiator2", "Инициатор Два", "INITIATOR"},
             new String[] {"operator1", "Оператор Один", "OPERATOR"},
+            new String[] {"operator2", "Оператор Два", "OPERATOR"}, // H17.5: two operators at once (test only, not in the demo seed)
             new String[] {"supervisor1", "Руководитель Один", "SUPERVISOR"});
 
     public static String passwordOf(String username) {

@@ -300,15 +300,14 @@ class InboundAcceptanceTest extends AcceptanceTest {
     @Test
     void sD06_5_aResultPushedAfterAManualCloseRaisesTheDiscrepancyFlag() {
         // H13.5: the push path, end to end - the real emulator delivers the result over HTTP after the task was closed.
-        // The operator close endpoint arrives in PR6, so the close goes through the state machine (the same transition T13).
-        // TODO(PR6): close via POST /api/operator/tasks/{id}/close once it exists
+        // H17.7: closed through the real operator route
         setFaults("executionDelayMs", 60_000);
         UUID id = createTask("CONTRACT-001");
         pump();
         assertThat(state(id)).isEqualTo("ACCEPTED");
-        system.app().getBean(dev.exchangehub.app.tasks.TaskStateMachine.class).fire(id,
-                dev.exchangehub.app.tasks.TaskTransition.CLOSED_BY_OPERATOR,
-                dev.exchangehub.app.tasks.TransitionRequest.by("operator1").reason("Долго нет результата, снимаем с очереди"));
+        Api.Res closed = Api.as("operator1").post("/api/operator/tasks/" + id + "/close",
+                Map.of("expectedVersion", details(id).at("/task/version").asLong(), "reason", "Долго нет результата, снимаем с очереди"));
+        assertThat(closed.status()).as("%s", closed).isEqualTo(200);
         assertThat(state(id)).isEqualTo("CLOSED_MANUALLY");
 
         advance(Duration.ofMinutes(2)); // the emulator executes and pushes RESULT (sequence 2)
