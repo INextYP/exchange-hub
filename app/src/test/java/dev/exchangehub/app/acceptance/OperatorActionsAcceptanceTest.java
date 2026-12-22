@@ -172,6 +172,52 @@ class OperatorActionsAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
+    void sOp4_discrepancyResolutionsAndReconciliationActionsAreAuditedToo() {
+        // H17.6, the actions sOp3 does not cover: T15 (keep closed), T19 (acknowledge), a reconciliation item action
+        setFaults("executionDelayMs", 600_000);
+        UUID keepClosed = createTask("CONTRACT-001");
+        UUID acknowledged = createTask("CONTRACT-002");
+        UUID forgotten = createTask("CONTRACT-003");
+        pump();
+        Api op = Api.as("operator1");
+
+        assertThat(op.post("/api/operator/tasks/" + keepClosed + "/close",
+                Map.of("expectedVersion", details(keepClosed).at("/task/version").asLong(), "reason", "Закрыто до результата")).status()).isEqualTo(200);
+        assertThat(postInbound(resultMessage(UUID.randomUUID(), keepClosed, 2, "RESULT", "FAILED"), true).status()).isEqualTo(200);
+        Api.Res keep = op.post("/api/operator/tasks/" + keepClosed + "/resolve-discrepancy",
+                Map.of("expectedVersion", details(keepClosed).at("/task/version").asLong(), "resolution", "KEEP_CLOSED",
+                        "comment", "Аудит: оставлено закрытым"));
+        assertThat(keep.status()).as("%s", keep).isEqualTo(200);
+
+        assertThat(postInbound(resultMessage(UUID.randomUUID(), acknowledged, 2, "RESULT", "SUCCEEDED"), true).status()).isEqualTo(200);
+        assertThat(postInbound(resultMessage(UUID.randomUUID(), acknowledged, 3, "RESULT", "FAILED"), true).status()).isEqualTo(200);
+        assertThat(details(acknowledged).at("/task/discrepancy").asBoolean()).as("a contradicting second result flags the task").isTrue();
+        Api.Res ack = op.post("/api/operator/tasks/" + acknowledged + "/resolve-discrepancy",
+                Map.of("expectedVersion", details(acknowledged).at("/task/version").asLong(), "resolution", "ACKNOWLEDGE",
+                        "comment", "Аудит: расхождение принято к сведению"));
+        assertThat(ack.status()).as("%s", ack).isEqualTo(200);
+
+        assertThat(emulator.forget(forgotten).status()).isEqualTo(204);
+        JsonNode row = list(op.post("/api/reconciliation/runs", null).at("/items")).stream()
+                .filter(i -> i.get("taskId").asString().equals(forgotten.toString())).findFirst().orElseThrow();
+        Api.Res item = op.post("/api/reconciliation/items/" + row.get("id").asString() + "/actions",
+                Map.of("action", "RETRY_SEND", "expectedVersion", row.get("taskVersion").asLong(), "comment", "Аудит: повторная отправка по сверке"));
+        assertThat(item.status()).as("%s", item).isEqualTo(200);
+
+        Map<String, UUID> expected = new java.util.LinkedHashMap<>();
+        expected.put("Аудит: оставлено закрытым", keepClosed);
+        expected.put("Аудит: расхождение принято к сведению", acknowledged);
+        expected.put("Аудит: повторная отправка по сверке", forgotten);
+        List<JsonNode> entries = auditBy("operator1");
+        expected.forEach((reason, taskId) -> assertThat(entries).as("audit entry for '%s'", reason).anySatisfy(e -> {
+            assertThat(e.get("reason").asString()).isEqualTo(reason);
+            assertThat(e.get("actor").asString()).isEqualTo("operator1");
+            assertThat(e.get("taskId").asString()).isEqualTo(taskId.toString());
+            assertThat(java.time.Instant.parse(e.get("at").asString())).as("at, by the injected clock").isEqualTo(now());
+        }));
+    }
+
+    @Test
     void sD05_16_operatorReprocessesAProcessingFailedMessageAfterTheDefectIsFixed() {
         // H16 / H17.4: a result stuck in PROCESSING_FAILED is not left lying there; reprocessing is audited
         setFaults("executionDelayMs", 600_000);
