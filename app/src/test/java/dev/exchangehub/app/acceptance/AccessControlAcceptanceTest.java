@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.exchangehub.app.support.Api;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -81,5 +82,24 @@ class AccessControlAcceptanceTest extends AcceptanceTest {
         assertThat(r.status()).isEqualTo(401);
         assertThat(r.at("/code").asString()).isEqualTo("BAD_CREDENTIALS");
         assertThat(system.appCount("select count(*) from audit_log where action = 'LOGIN_FAILED' and actor = 'initiator1'")).isEqualTo(1);
+    }
+
+    @Test
+    void sSec7_operatorRoutesRejectInitiatorWith403AndAnonymousWith401() {
+        // H11.1: the operator task card exists since PR4, so its access rules are checked now, not in PR6
+        UUID id = createTask("CONTRACT-001");
+        for (String path : List.of("/api/operator/tasks/" + id, "/api/operator/integration-status")) {
+            Api.Res initiator = Api.as("initiator1").get(path);
+            assertThat(initiator.status()).as("initiator on %s: %s", path, initiator).isEqualTo(403);
+            assertThat(initiator.at("/code").asString()).isEqualTo("FORBIDDEN");
+
+            Api.Res anonymous = Api.anonymous().get(path);
+            assertThat(anonymous.status()).as("anonymous on %s: %s", path, anonymous).isEqualTo(401);
+            assertThat(anonymous.headers().get("content-type")).contains("application/problem+json");
+            assertThat(anonymous.at("/code").asString()).isEqualTo("UNAUTHENTICATED");
+
+            assertThat(Api.as("operator1").get(path).status()).as("operator on %s", path).isEqualTo(200);
+            assertThat(Api.as("supervisor1").get(path).status()).as("supervisor on %s", path).isEqualTo(200);
+        }
     }
 }

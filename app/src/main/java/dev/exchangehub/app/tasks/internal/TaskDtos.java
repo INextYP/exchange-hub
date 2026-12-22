@@ -1,5 +1,6 @@
 package dev.exchangehub.app.tasks.internal;
 
+import dev.exchangehub.app.tasks.UserStatusView;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -11,12 +12,10 @@ final class TaskDtos {
 
     record TaskInput(String operationType, String reference, String amount, String comment) { }
 
-    record UserStatus(String code, String label, String tone, boolean actionRequired, String actionHint, String delayNotice, String reason) { }
-
     record TimelineItem(Instant at, String text) { }
 
     record TaskView(UUID id, String operationType, String reference, String amount, String comment, String initiator,
-                    String state, UserStatus userStatus, boolean attentionRequired, boolean discrepancy,
+                    String state, UserStatusView userStatus, boolean attentionRequired, boolean discrepancy,
                     boolean rejectionAcknowledgedByInitiator, boolean rejectionAcknowledgedByOperator,
                     String resultCode, String resultMessage, Instant completedAt, Instant createdAt, Instant updatedAt,
                     long version, List<TimelineItem> timeline) { }

@@ -56,6 +56,20 @@
       "role": "web-fetch",
       "phase": "3",
       "outcome": "done: --wait/--wait-timeout, postgres:17, compose на раннерах подтверждены; плавающие теги Temurin 25 не подтверждены — проверено сборкой в CI"
+    },
+    "acde521bf3d2ad9ff": {
+      "task": "PR4 feat/dispatch-outbox: outbox-слушатель, диспетчер SKIP LOCKED + аренда, классификация, пауза с разбросом, флаг внимания, запрос статуса перед повтором, опрос по таймауту; доказательства H10; worktree .worktrees/dispatch; затем исправления по ревью PR #5 и H11 (общий признак «токен не принят»)",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: PR4 + исправления по ревью и H11/H12 (d002bad → 8f5d4b7), быстрые 106, приёмочные 25/62; проверено основной сессией"
+    },
+    "a3f72fca2f62accc8": {
+      "task": "ревью PR #5 (диспетчер) свежим контекстом, комментарии в PR",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 0 BLOCKER, 2 MAJOR, 9 MINOR, 3 NIT; всё закрыто"
     }
   }
 }

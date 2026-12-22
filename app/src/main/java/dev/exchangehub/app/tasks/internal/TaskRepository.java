@@ -1,5 +1,6 @@
 package dev.exchangehub.app.tasks.internal;
 
+import dev.exchangehub.app.common.RowLocks;
 import dev.exchangehub.app.tasks.ExternalVerdict;
 import dev.exchangehub.app.tasks.NewTask;
 import dev.exchangehub.app.tasks.OperationType;
@@ -26,9 +27,11 @@ public class TaskRepository {
             select t.*, u.username as initiator_name from tasks t join users u on u.id = t.initiator_id""";
 
     private final JdbcClient jdbc;
+    private final RowLocks locks;
 
-    TaskRepository(JdbcClient jdbc) {
+    TaskRepository(JdbcClient jdbc, RowLocks locks) {
         this.jdbc = jdbc;
+        this.locks = locks;
     }
 
     public static OffsetDateTime ts(Instant i) {
@@ -52,9 +55,9 @@ public class TaskRepository {
         return jdbc.sql(SELECT + " where t.id = :id").param("id", id).query(TaskRepository::map).optional();
     }
 
-    /** Row lock for the rest of the transaction. */
+    /** Row lock for the rest of the transaction (through {@link RowLocks}, the only place that locks), then the fresh row. */
     public Optional<Task> lock(UUID id) {
-        return jdbc.sql(SELECT + " where t.id = :id for update of t").param("id", id).query(TaskRepository::map).optional();
+        return locks.lockTask(id) ? find(id) : Optional.empty();
     }
 
     public Optional<Task> findByKey(UUID initiatorId, UUID idempotencyKey) {

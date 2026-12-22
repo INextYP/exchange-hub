@@ -101,6 +101,26 @@ public final class TestSystem {
     // ---- lifecycle --------------------------------------------------------------------------------------
 
     private void startApp() {
+        startApp(java.util.Map.of());
+    }
+
+    private void startApp(java.util.Map<String, String> overrides) {
+        java.util.Map<String, String> props = new java.util.LinkedHashMap<>();
+        props.put("server.port", String.valueOf(appPort));
+        props.put("spring.datasource.url", appDb.url());
+        props.put("spring.datasource.username", appDb.user());
+        props.put("spring.datasource.password", appDb.password());
+        props.put("exchange-hub.emulator.base-url", emulatorUrl());
+        props.put("exchange-hub.emulator.client-token", CLIENT_TOKEN);
+        props.put("exchange-hub.emulator.admin-token", ADMIN_TOKEN);
+        props.put("exchange-hub.emulator.connect-timeout", "500ms");
+        props.put("exchange-hub.emulator.read-timeout", "500ms");
+        props.put("exchange-hub.inbound.hmac-secret", HMAC_SECRET);
+        props.put("exchange-hub.dispatch.scheduler-enabled", "false");
+        props.put("exchange-hub.demo.enabled", "true");
+        props.put("exchange-hub.identity.seed-demo-users", "true"); // off by default (H08); the harness asks for its users
+        props.put("spring.profiles.active", "test");
+        props.putAll(overrides); // a later duplicate would be joined, not replaced: override the key itself
         app = new SpringApplicationBuilder(ExchangeHubApplication.class)
                 .initializers(ctx -> {
                     ctx.getBeanFactory().registerSingleton("testClock", clock);
@@ -108,21 +128,7 @@ public final class TestSystem {
                     ctx.getBeanFactory().registerSingleton("testDispatchFaults", dispatchFaults);
                     ctx.getBeanFactory().registerSingleton("testInboundFaults", inboundFaults);
                 })
-                .run(
-                        "--server.port=" + appPort,
-                        "--spring.datasource.url=" + appDb.url(),
-                        "--spring.datasource.username=" + appDb.user(),
-                        "--spring.datasource.password=" + appDb.password(),
-                        "--exchange-hub.emulator.base-url=" + emulatorUrl(),
-                        "--exchange-hub.emulator.client-token=" + CLIENT_TOKEN,
-                        "--exchange-hub.emulator.admin-token=" + ADMIN_TOKEN,
-                        "--exchange-hub.emulator.connect-timeout=500ms",
-                        "--exchange-hub.emulator.read-timeout=500ms",
-                        "--exchange-hub.inbound.hmac-secret=" + HMAC_SECRET,
-                        "--exchange-hub.dispatch.scheduler-enabled=false",
-                        "--exchange-hub.demo.enabled=true",
-                        "--exchange-hub.identity.seed-demo-users=true", // off by default (H08); the harness asks for its users
-                        "--spring.profiles.active=test");
+                .run(props.entrySet().stream().map(e -> "--" + e.getKey() + "=" + e.getValue()).toArray(String[]::new));
     }
 
     private void startEmulator() {
@@ -163,8 +169,13 @@ public final class TestSystem {
 
     /** Simulates an app process restart: same database, new context (D07). */
     public void restartApp() {
+        restartApp(java.util.Map.of());
+    }
+
+    /** Restart with configuration overrides, e.g. a wrong {@code exchange-hub.emulator.client-token} (H11). */
+    public void restartApp(java.util.Map<String, String> overrides) {
         app.close();
-        startApp();
+        startApp(overrides);
     }
 
     /** Simulates an emulator process restart: same database, new context (D08). */
@@ -277,6 +288,20 @@ public final class TestSystem {
 
     public long emulatorCount(String sql, Object... args) {
         return count(emulatorDb, sql, args);
+    }
+
+    /** First column of every row as text, for assertions on histories (attempt outcomes, kinds). */
+    public List<String> appStrings(String sql) {
+        try (Connection c = DriverManager.getConnection(appDb.url(), appDb.user(), appDb.password());
+             Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            List<String> out = new ArrayList<>();
+            while (rs.next()) {
+                out.add(rs.getString(1));
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
     }
 
     public void appExecute(String sql) {

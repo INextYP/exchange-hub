@@ -27,6 +27,14 @@ management:
     web:
       exposure:
         include: health,info,modulith
+  endpoint:
+    health:
+      show-components: always   # component statuses only, no details: anonymous callers see no secrets (H11)
+      show-details: never
+      status:
+        order: DOWN,OUT_OF_SERVICE,DEGRADED,UP,UNKNOWN
+        http-mapping:
+          DEGRADED: 200         # a foreign system rejecting our token must not make the orchestrator restart us
 
 exchange-hub:
   inbound:
@@ -49,6 +57,7 @@ exchange-hub:
     backoff-cap: 5m
     attention-after: 15m
     result-timeout: 10m
+    max-retry-after: 10m
   identity:
     seed-demo-users: false
   idempotency:
