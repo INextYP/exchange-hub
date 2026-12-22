@@ -1,6 +1,6 @@
 {
   "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
-  "green": 22,
+  "green": 25,
   "tests": [
     "AccessControlAcceptanceTest.sSec1_initiatorCannotSeeSomeoneElsesTask",
     "AccessControlAcceptanceTest.sSec2_rolesDoNotMix",
@@ -8,7 +8,9 @@
     "AccessControlAcceptanceTest.sSec4_mutatingRequestWithoutCsrfTokenIsRejected",
     "AccessControlAcceptanceTest.sSec5_supervisorSeesDetailsReadOnly",
     "AccessControlAcceptanceTest.sSec6_badCredentialsAre401AndAudited",
+    "AccessControlAcceptanceTest.sSec7_operatorRoutesRejectInitiatorWith403AndAnonymousWith401",
     "AuditAcceptanceTest.sAud2_auditLogIsAppendOnlyAtDatabaseLevel",
+    "ConcurrencyAcceptanceTest.sRace4_parallelDispatchersSendEveryTaskExactlyOnce",
     "ConcurrencyAcceptanceTest.sRace5_aClaimedRecordIsInvisibleToAnotherWorker",
     "EmulatorAcceptanceTest.sD08_1_everyFaultIsSwitchableAndPersistsAcrossEmulatorRestart",
     "EmulatorAcceptanceTest.sD08_3_emulatorApisRejectMissingOrWrongTokensWithTheirOwnProblemCode",
@@ -22,6 +24,7 @@
     "IdempotencyAcceptanceTest.sD01_4_similarCheckBeforeSubmitIsAHintOnly",
     "IdempotencyAcceptanceTest.sD01_5_similarHintWindowIs30Minutes",
     "IdempotencyAcceptanceTest.sD01_6_otherInitiatorsTasksAreNeverSuggested",
+    "IntegrationStatusAcceptanceTest.sIntegration1_rejectedTokenIsOneSharedAlarmTasksKeepRetryingAndLeaveWhenFixed",
     "RetryAcceptanceTest.sD05_8_lostResultDeliveryIsRecoveredByPollingStatus",
     "RetryAcceptanceTest.sD05_9_unknownOutcomeIsNeverResentBlindly"
   ]

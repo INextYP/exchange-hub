@@ -10,7 +10,7 @@ final class SubmitOutcomeClassifier {
     enum Class {
         /** 202: accepted for the first time (T2). */
         ACCEPTED,
-        /** 200 with {@code duplicate}: the key is known, not executed again (T2). */
+        /** 200 with {@code duplicate: true}: the key is known, not executed again (T2). */
         DUPLICATE_ACCEPTED,
         /** The request was not processed (no connection, 503, 429): the same submit is repeated after a pause (T3). */
         TRANSIENT,
@@ -38,7 +38,9 @@ final class SubmitOutcomeClassifier {
             return Class.ACCEPTED;
         }
         if (s == 200) {
-            return Class.DUPLICATE_ACCEPTED;
+            // only an explicit duplicate counts: a proxy's 200 with an error page must not make the task ACCEPTED
+            boolean duplicate = h.body() != null && h.body().path("duplicate").asBoolean(false);
+            return duplicate ? Class.DUPLICATE_ACCEPTED : Class.OUTCOME_UNKNOWN;
         }
         if (s == 503 || s == 429) {
             return Class.TRANSIENT;

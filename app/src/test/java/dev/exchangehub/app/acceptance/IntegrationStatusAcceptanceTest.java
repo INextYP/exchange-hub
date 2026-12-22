@@ -44,7 +44,8 @@ class IntegrationStatusAcceptanceTest extends AcceptanceTest {
             assertThat(status.at("/clientTokenRejected").asBoolean()).isTrue();
             assertThat(status.at("/waitingTasks").asInt()).isEqualTo(3);
             assertThat(status.at("/lastHttpStatus").asInt()).isEqualTo(401);
-            assertThat(status.at("/since").isNull()).isFalse();
+            assertThat(java.time.Instant.parse(status.at("/since").asString())).as("since = the clock time of the first 401")
+                    .isEqualTo(dev.exchangehub.app.support.TestSystem.START);
             assertThat(status.at("/lastRejectedAt").isNull()).isFalse();
             assertThat(health.body()).as("no secrets in the anonymous health").doesNotContain("wrong-token");
 

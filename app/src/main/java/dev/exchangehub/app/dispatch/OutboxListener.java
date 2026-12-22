@@ -39,11 +39,11 @@ class OutboxListener {
         Instant now = clock.instant();
         Task task = e.task();
         switch (e.transition()) {
-            case CREATED -> add(task, OutboxRow.Kind.SUBMIT, now, "AUTO", now);
+            case CREATED -> add(task, OutboxRow.Kind.SUBMIT, now, "AUTO", 0, now);
             case SUBMIT_ACCEPTED, ACCEPTANCE_CONFIRMED, PROGRESS_ACCEPTED ->
-                    replace(task, OutboxRow.Kind.STATUS_CHECK, now.plus(props.resultTimeout()), "RESULT_TIMEOUT", now);
+                    replace(task, OutboxRow.Kind.STATUS_CHECK, now.plus(props.resultTimeout()), "RESULT_TIMEOUT", false, now);
             case STATUS_NOT_FOUND_RESUBMIT, EXTERNAL_FORGOT_OPERATION ->
-                    replace(task, OutboxRow.Kind.SUBMIT, now, "AUTO", now);
+                    replace(task, OutboxRow.Kind.SUBMIT, now, "AUTO", true, now);
             case SUBMIT_REJECTED, RESULT_SUCCEEDED, RESULT_FAILED, RESULT_AFTER_CLOSE, CLOSE_CONFIRMED_NOT_FOUND ->
                     outbox.cancelActive(task.id(), now);
             case CLOSED_BY_OPERATOR -> closed(task, now);
@@ -52,13 +52,18 @@ class OutboxListener {
         }
     }
 
-    private void add(Task task, OutboxRow.Kind kind, Instant due, String trigger, Instant now) {
-        outbox.insert(ids.next(), task.id(), kind, due, trigger, now);
+    private void add(Task task, OutboxRow.Kind kind, Instant due, String trigger, int failures, Instant now) {
+        outbox.insert(ids.next(), task.id(), kind, due, trigger, failures, now);
     }
 
-    private void replace(Task task, OutboxRow.Kind kind, Instant due, String trigger, Instant now) {
+    /**
+     * Cancels the active record and plans a new one. {@code carryFailures}: the pause counter moves on to the new record
+     * (T5/T17: a submit that keeps timing out while the status check says "unknown" must keep backing off, not restart at 1 s).
+     */
+    private void replace(Task task, OutboxRow.Kind kind, Instant due, String trigger, boolean carryFailures, Instant now) {
+        int failures = carryFailures ? outbox.lockActive(task.id()).map(OutboxRow::consecutiveFailures).orElse(0) : 0;
         outbox.cancelActive(task.id(), now);
-        add(task, kind, due, trigger, now);
+        add(task, kind, due, trigger, failures, now);
     }
 
     /** T13: sending stops at once, status checks go on until the external system answers definitely (D06). */
@@ -69,7 +74,7 @@ class OutboxListener {
         }
         // a SUBMIT may still be on its way (in flight): look only after it could have landed
         Instant due = active.filter(r -> r.state() == OutboxRow.State.IN_FLIGHT).isPresent() ? now.plus(props.lease()) : now;
-        replace(task, OutboxRow.Kind.STATUS_CHECK, due, "AUTO", now);
+        replace(task, OutboxRow.Kind.STATUS_CHECK, due, "AUTO", false, now);
     }
 
     /** T12: the record is made due now. A record that is in flight is left alone: that attempt is the retry. */
@@ -77,7 +82,7 @@ class OutboxListener {
         OutboxRow.Kind kind = task.state() == TaskState.PENDING_DISPATCH ? OutboxRow.Kind.SUBMIT : OutboxRow.Kind.STATUS_CHECK;
         Optional<OutboxRow> active = outbox.lockActive(task.id());
         if (active.isEmpty()) {
-            add(task, kind, now, "MANUAL", now);
+            add(task, kind, now, "MANUAL", 0, now);
         } else if (active.get().state() == OutboxRow.State.PENDING) {
             outbox.makeDue(active.get().id(), now, "MANUAL", now);
         }

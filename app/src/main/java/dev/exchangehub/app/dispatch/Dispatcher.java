@@ -17,6 +17,7 @@ import dev.exchangehub.app.tasks.TransitionRequest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +30,7 @@ import tools.jackson.databind.JsonNode;
  * Outbox dispatcher (spec §7.4, D03, D05, D07). {@link #runOnce()} is called by the scheduler in production and directly
  * by tests; any number of instances and threads may run it against one database.
  *
- * <p>One record per pass of the loop: <b>transaction 1</b> claims it ({@code FOR UPDATE SKIP LOCKED}, lease, attempt row,
+ * <p>One record per pass of the loop: <b>transaction 1</b> claims it (row locks with skip-locked semantics via {@code RowLocks}, lease, attempt row,
  * commit); the <b>HTTP call</b> happens outside any transaction; <b>transaction 2</b> locks the task, checks that this
  * worker still holds the lease, writes the outcome of the attempt and fires the transition. A worker that dies in between
  * leaves a record whose lease expires; the next claim turns that into {@code OUTCOME_UNKNOWN} and a status request, so a
@@ -53,7 +54,6 @@ public class Dispatcher {
     private final RandomSource random;
     private final IdGenerator ids;
     private final TransactionTemplate tx;
-    private final String workerId;
 
     Dispatcher(OutboxRepository outbox, AttemptRepository attempts, EmulatorClient client, Tasks tasks, TaskStateMachine machine,
                ExternalMessages messages, DispatchProperties props, DispatchFaultInjector faults, Clock clock,
@@ -70,30 +70,49 @@ public class Dispatcher {
         this.random = random;
         this.ids = ids;
         this.tx = new TransactionTemplate(txManager);
-        this.workerId = "dispatcher-" + ids.next();
     }
 
     /** What transaction 1 hands over to the call: the record as claimed, the task and the new attempt. */
-    private record Claim(OutboxRow row, long version, Task task, UUID attemptId, Instant startedAt, boolean skipped) {
+    private record Claim(OutboxRow row, long version, Task task, UUID attemptId, String workerId, Instant startedAt, boolean skipped) {
         static Claim skip() {
-            return new Claim(null, 0, null, null, null, true);
+            return new Claim(null, 0, null, null, null, null, true);
+        }
+    }
+
+    /** A claim that failed after the record was picked: the record is postponed, the queue goes on. */
+    private static final class ClaimFailure extends RuntimeException {
+        private final transient OutboxRow row;
+
+        ClaimFailure(OutboxRow row, RuntimeException cause) {
+            super(cause);
+            this.row = row;
         }
     }
 
     /**
-     * Claims and handles ready outbox records, one after another, up to the batch size.
+     * Claims and handles ready outbox records, one after another, up to the batch size. The worker id of the pass (a fresh
+     * one per call) is the lease owner and is recorded in the attempts, so the history shows who did what.
      *
      * <p>A failure while handling one record (a bug, a database error, a simulated crash) is logged and abandons only that
-     * record: it stays {@code IN_FLIGHT} and is recovered by lease expiry.
+     * record: it stays {@code IN_FLIGHT} and is recovered by lease expiry. A failure while <em>claiming</em> a record
+     * postpones that record by a pause and the pass continues with the next one.
      *
      * @return number of outbox records processed in this pass
      */
     public int runOnce() {
+        String workerId = "w-" + ids.next().toString().substring(0, 8);
+        raiseDueAttention();
         int processed = 0;
         for (int i = 0; i < props.batchSize(); i++) {
             Claim claim;
             try {
-                claim = tx.execute(status -> claim());
+                claim = tx.execute(status -> claim(workerId));
+            } catch (ClaimFailure e) {
+                log.error("claim of outbox record {} failed, postponing it: {}", e.row.id(), e.getCause().toString());
+                if (!postpone(e)) {
+                    break;
+                }
+                continue;
             } catch (RuntimeException e) {
                 log.warn("claim failed, retrying on the next pass: {}", e.toString());
                 break;
@@ -114,13 +133,40 @@ public class Dispatcher {
         return processed;
     }
 
+    private boolean postpone(ClaimFailure e) {
+        try {
+            tx.executeWithoutResult(status -> {
+                Instant now = clock.instant();
+                int failures = e.row.consecutiveFailures() + 1;
+                Duration pause = Backoff.delay(failures, props.backoffBase(), props.backoffCap(), random.nextDouble());
+                outbox.postpone(e.row.id(), now.plus(pause), failures, String.valueOf(e.getCause()), now);
+            });
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("cannot postpone outbox record {}: {}", e.row.id(), ex.toString());
+            return false;
+        }
+    }
+
     // ---- transaction 1: claim -----------------------------------------------------------------------------
 
-    private Claim claim() {
+    private Claim claim(String workerId) {
         Instant now = clock.instant();
-        OutboxRow row = outbox.claimCandidate(now).orElse(null);
-        if (row == null) {
+        OutboxRow candidate = outbox.claimCandidate(now).orElse(null); // the task row is locked (or skipped) first
+        if (candidate == null) {
             return null;
+        }
+        try {
+            return claimLocked(candidate, workerId, now);
+        } catch (RuntimeException e) {
+            throw new ClaimFailure(candidate, e);
+        }
+    }
+
+    private Claim claimLocked(OutboxRow candidate, String workerId, Instant now) {
+        OutboxRow row = outbox.lockDue(candidate, now).orElse(null);
+        if (row == null) {
+            return Claim.skip(); // changed between the two reads; the task lock was ours, so this is rare and harmless
         }
         Task task = tasks.find(row.taskId()).orElseThrow();
         boolean leaseExpired = row.state() == OutboxRow.State.IN_FLIGHT;
@@ -143,10 +189,12 @@ public class Dispatcher {
             }
         }
         UUID attemptId = ids.next();
-        attempts.start(attemptId, task.id(), row.id(), kind, trigger, now);
+        attempts.start(attemptId, task.id(), row.id(), kind, trigger, ACTOR + "/" + workerId, now);
         long version = outbox.markClaimed(row.id(), kind, trigger, workerId, now.plus(props.lease()), now);
+        faults.at(DispatchFaultInjector.Point.IN_CLAIM, task.id()); // locks held, not yet committed (tests only)
         return new Claim(new OutboxRow(row.id(), row.taskId(), kind, OutboxRow.State.IN_FLIGHT, trigger, row.attempts() + 1,
-                row.consecutiveFailures(), row.nextAttemptAt(), now.plus(props.lease()), workerId, version), version, task, attemptId, now, false);
+                row.consecutiveFailures(), row.nextAttemptAt(), now.plus(props.lease()), workerId, version), version, task, attemptId,
+                workerId, now, false);
     }
 
     private static boolean worthDoing(OutboxRow.Kind kind, Task task) {
@@ -174,7 +222,7 @@ public class Dispatcher {
         Task task = tasks.lock(c.task().id()).orElseThrow(); // task first, then outbox: the order of every transition
         Integer http = result instanceof CallResult.Response r ? r.status() : null;
 
-        if (!outbox.lockOwned(c.row().id(), workerId, c.version())) {
+        if (!outbox.lockOwned(c.task().id(), c.row().id(), c.workerId(), c.version())) {
             // someone else took the record over or it was cancelled: the outcome is history, the state is not touched
             attempts.finish(c.attemptId(), now, "LEASE_LOST", http, "LEASE_LOST", describe(result), null);
             return;
@@ -210,13 +258,13 @@ public class Dispatcher {
                 Instant next = now.plus(pause(failures, result));
                 attempts.finish(attemptId, now, "TRANSIENT_ERROR", http, errorClass(result), describe(result), next);
                 outbox.reschedule(c.row().id(), OutboxRow.Kind.SUBMIT, next, failures, describe(result), now);
-                raiseAttentionIfDue(task.id(), now, false);
             }
             case CONFIGURATION_ERROR -> {
+                // our token is refused: retried like any transient error, but no per-task alarm (H11): the shared
+                // IntegrationHealth alarm says why, and the tasks leave by themselves once the token is fixed
                 Instant next = now.plus(pause(failures, result));
                 attempts.finish(attemptId, now, "TRANSIENT_ERROR", http, "CONFIGURATION", describe(result), next);
                 outbox.reschedule(c.row().id(), OutboxRow.Kind.SUBMIT, next, failures, describe(result), now);
-                raiseAttentionIfDue(task.id(), now, true); // retrying cannot help until someone fixes the credentials
             }
             case OUTCOME_UNKNOWN -> {
                 // the request may have been executed: from now on only a status request, never a blind re-send
@@ -225,7 +273,6 @@ public class Dispatcher {
                 outbox.reschedule(c.row().id(), OutboxRow.Kind.STATUS_CHECK, next, failures, describe(result), now);
                 machine.fire(task.id(), TaskTransition.OUTCOME_BECAME_UNKNOWN, TransitionRequest.by(ACTOR).attempt(attemptId)
                         .reason(describe(result)));
-                raiseAttentionIfDue(task.id(), now, false);
             }
             case PERMANENT -> {
                 CallResult.Response r = (CallResult.Response) result;
@@ -263,17 +310,24 @@ public class Dispatcher {
                 }
             }
             case FOUND -> {
+                ExternalMessage progress = progressMessage(task.id(), (CallResult.Response) result);
+                if (progress != null) {
+                    messages.apply(progress); // a PROGRESS from a status check is a message like any other (ADR-0001, spec 6.3)
+                }
+                Task current = tasks.find(task.id()).orElseThrow();
                 if (task.state() == TaskState.OUTCOME_UNKNOWN) {
                     attempts.finish(attemptId, now, "FOUND", http, null, null, null);
-                    outbox.finish(c.row().id(), now);
-                    machine.fire(task.id(), TaskTransition.ACCEPTANCE_CONFIRMED, TransitionRequest.by(ACTOR).attempt(attemptId));
+                    outbox.finish(c.row().id(), now); // already cancelled when the PROGRESS moved the task to ACCEPTED (T10)
+                    if (current.state() == TaskState.OUTCOME_UNKNOWN) {
+                        machine.fire(task.id(), TaskTransition.ACCEPTANCE_CONFIRMED, TransitionRequest.by(ACTOR).attempt(attemptId));
+                    }
                 } else {
                     stillWaiting(c, task, now, "FOUND", http, null, null, failures, result, false); // T16
                 }
             }
             case NOT_FOUND -> {
                 attempts.finish(attemptId, now, "NOT_FOUND", http, null, null, null);
-                outbox.finish(c.row().id(), now);
+                // the record is not closed here: the listener replaces it and carries the pause counter over (T5, T17)
                 TransitionRequest rq = TransitionRequest.by(ACTOR).attempt(attemptId);
                 switch (task.state()) {
                     // the external system does not know the operation: sending it is safe (T5)
@@ -286,6 +340,8 @@ public class Dispatcher {
             }
             case TRANSIENT ->
                     stillWaiting(c, task, now, "TRANSIENT_ERROR", http, errorClass(result), describe(result), failures, result, false);
+            case CONFIGURATION_ERROR -> // H11: no per-task alarm, the shared one says why
+                    stillWaiting(c, task, now, "STATUS_ERROR", http, "CONFIGURATION", describe(result), failures, result, false);
             case REQUEST_ERROR ->
                     stillWaiting(c, task, now, "STATUS_ERROR", http, errorClass(result), describe(result), failures, result, true);
         }
@@ -311,6 +367,19 @@ public class Dispatcher {
         }
     }
 
+    private static ExternalMessage progressMessage(UUID taskId, CallResult.Response r) {
+        try {
+            JsonNode latest = r.body() == null ? null : r.body().get("latestResult");
+            if (latest == null || latest.isNull() || !"PROGRESS".equals(latest.path("kind").asString())) {
+                return null;
+            }
+            return new ExternalMessage(UUID.fromString(latest.get("messageId").asString()), taskId, latest.get("sequence").asInt(),
+                    MessageKind.PROGRESS, null, null, text(latest, "message"), MessageSource.STATUS_CHECK, null, ACTOR);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     private static String text(JsonNode n, String field) {
         return n.hasNonNull(field) ? n.get(field).asString() : null;
     }
@@ -319,7 +388,36 @@ public class Dispatcher {
 
     private Duration pause(int failures, CallResult result) {
         Integer retryAfter = result instanceof CallResult.Response r && r.status() == 429 ? r.retryAfterSeconds() : null;
-        return Backoff.delay(failures, props.backoffBase(), props.backoffCap(), random.nextDouble(), retryAfter);
+        if (retryAfter != null && Duration.ofSeconds(retryAfter).compareTo(props.maxRetryAfter()) > 0) {
+            log.warn("Retry-After of {} s is above the maximum {}, using the maximum", retryAfter, props.maxRetryAfter());
+        }
+        return Backoff.delay(failures, props.backoffBase(), props.backoffCap(), random.nextDouble(), retryAfter, props.maxRetryAfter());
+    }
+
+    /**
+     * The threshold is checked at the start of every pass for every due task, independent of attempts: a task whose next
+     * attempt is far away (or whose worker is gone) is flagged when the time comes, not when it is next tried.
+     */
+    private void raiseDueAttention() {
+        Instant now = clock.instant();
+        List<UUID> due;
+        try {
+            due = attempts.pastAttentionThreshold(now.minus(props.attentionAfter()),
+                    now.minus(props.attentionAfter()).minus(props.resultTimeout()));
+        } catch (RuntimeException e) {
+            log.warn("attention scan failed: {}", e.toString());
+            return;
+        }
+        for (UUID id : due) {
+            try {
+                tx.executeWithoutResult(status -> {
+                    tasks.lock(id);
+                    raiseAttentionIfDue(id, now, false);
+                });
+            } catch (RuntimeException e) {
+                log.warn("attention for task {} not raised: {}", id, e.toString());
+            }
+        }
     }
 
     /**
@@ -328,8 +426,8 @@ public class Dispatcher {
      */
     private void raiseAttentionIfDue(UUID taskId, Instant now, boolean immediately) {
         Task t = tasks.find(taskId).orElseThrow();
-        if (t.attentionRequired()) {
-            return;
+        if (t.attentionRequired() || attempts.lastIsConfigurationError(taskId)) {
+            return; // H11: a rejected token is the shared alarm of IntegrationHealth, not a flag on every task
         }
         Instant since;
         switch (t.state()) {

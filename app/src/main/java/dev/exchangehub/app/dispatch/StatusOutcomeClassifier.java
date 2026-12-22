@@ -12,7 +12,7 @@ final class StatusOutcomeClassifier {
         NOT_FOUND,
         /** No connection, timeout, 5xx, 429, 408: no answer yet (T16, pause). */
         TRANSIENT,
-        /** Other 4xx: an integration error; T16 plus an attention flag at once. */
+        /** Other 4xx (not 401/403): an integration error; T16 plus an attention flag at once. */
         REQUEST_ERROR,
         /** 401/403: our own client token is rejected (H11); retried, shared alarm instead of a per-task flag. */
         CONFIGURATION_ERROR
@@ -35,6 +35,9 @@ final class StatusOutcomeClassifier {
         }
         if (s == 404) {
             return Class.NOT_FOUND;
+        }
+        if (s == 401 || s == 403) {
+            return Class.CONFIGURATION_ERROR;
         }
         if (s == 429 || s == 408 || s >= 500) {
             return Class.TRANSIENT;

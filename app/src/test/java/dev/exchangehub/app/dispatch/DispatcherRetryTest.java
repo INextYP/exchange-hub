@@ -157,7 +157,8 @@ class DispatcherRetryTest {
         setFaults("unavailable", true);
         java.util.List<java.util.List<Long>> runs = new java.util.ArrayList<>();
         for (double r : new double[] {0.0, 0.99}) {
-            s.system.reset();
+            s.system.reset(); // wipes the emulator's fault configuration too
+            setFaults("unavailable", true);
             s.system.random.set(r);
             UUID id = s.createTask();
             for (int i = 0; i < 3; i++) {

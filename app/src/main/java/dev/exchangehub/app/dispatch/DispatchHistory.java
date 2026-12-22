@@ -45,7 +45,14 @@ public class DispatchHistory {
         return outbox.findActive(taskId).filter(r -> r.state() == OutboxRow.State.IN_FLIGHT).isPresent();
     }
 
-    /** @throws ApiException 409 {@code ATTEMPT_IN_FLIGHT} (spec §4.3): the running attempt will show its outcome in the history */
+    /**
+     * @throws ApiException 409 {@code ATTEMPT_IN_FLIGHT} (spec §4.3): the running attempt will show its outcome in the history
+     *
+     * <p><b>Call it under the task lock</b> (PR6: inside the transaction of the manual retry, after
+     * {@code Tasks.lock}). Called before the lock it is only a hint: a dispatcher may claim the record right after the check,
+     * and the operator would get 200 instead of 409. The listener never touches an in-flight record, so the race is
+     * harmless for correctness, only for the answer.
+     */
     @Transactional(readOnly = true)
     public void requireNoAttemptInFlight(UUID taskId) {
         if (attemptInFlight(taskId)) {

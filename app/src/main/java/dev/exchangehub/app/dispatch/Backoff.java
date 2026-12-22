@@ -21,18 +21,19 @@ final class Backoff {
         return Duration.ofMillis(Math.round(raw * (0.5 + 0.5 * r)));
     }
 
-    /** The pause, but not shorter than the {@code Retry-After} the external system asked for. */
-    static Duration delay(int n, Duration base, Duration cap, double r, Integer retryAfterSeconds) {
+    /**
+     * The pause, but not shorter than the {@code Retry-After} the external system asked for, which is itself capped at
+     * {@code maxRetryAfter}: a wrong header ({@code 99999999}) must not park a task for years.
+     */
+    static Duration delay(int n, Duration base, Duration cap, double r, Integer retryAfterSeconds, Duration maxRetryAfter) {
         Duration d = delay(n, base, cap, r);
         if (retryAfterSeconds == null || retryAfterSeconds < 0) {
             return d;
         }
         Duration asked = Duration.ofSeconds(retryAfterSeconds);
+        if (asked.compareTo(maxRetryAfter) > 0) {
+            asked = maxRetryAfter;
+        }
         return asked.compareTo(d) > 0 ? asked : d;
-    }
-
-    /** As above, with the {@code Retry-After} capped at {@code maxRetryAfter}. Stub: red test first. */
-    static Duration delay(int n, Duration base, Duration cap, double r, Integer retryAfterSeconds, Duration maxRetryAfter) {
-        throw new UnsupportedOperationException("not implemented");
     }
 }

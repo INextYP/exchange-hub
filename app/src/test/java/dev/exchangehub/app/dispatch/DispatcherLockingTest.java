@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.exchangehub.app.support.EmulatorProbe;
 import dev.exchangehub.app.tasks.TaskState;
-import dev.exchangehub.app.tasks.TaskTransition;
-import dev.exchangehub.app.tasks.TransitionRequest;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -15,7 +13,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Lock order (task first, then outbox), SKIP LOCKED inside the claim transaction, isolation of a failing claim (review PR4). */
+/**
+ * SKIP LOCKED inside the claim transaction and isolation of a failing claim (review PR4). The lock order itself is not
+ * proven by a race (it would flip between green and red) but structurally: {@code LockingStructureTest}.
+ */
 class DispatcherLockingTest {
 
     private DispatchTestSupport s;
@@ -26,31 +27,6 @@ class DispatcherLockingTest {
         s = new DispatchTestSupport();
         emulator = EmulatorProbe.get();
         emulator.setFaults(Map.of("unavailable", false, "executionDelayMs", 0));
-    }
-
-    @Test
-    void anExpiredLeaseClaimNeverWaitsForATaskThatAnotherTransactionHoldsSoThereIsNoDeadlock() throws Exception {
-        UUID id = s.createTask();
-        s.system.dispatchFaults.crashAt(DispatchFaultInjector.Point.AFTER_CLAIM, 1);
-        s.dispatcher.runOnce();                                  // claimed, "crashed": IN_FLIGHT
-        s.system.clock.advance(Duration.ofSeconds(61));          // lease expired
-
-        s.tx.executeWithoutResult(status -> {
-            s.tasks.lock(id).orElseThrow();                      // like any transition: the task first ...
-            CompletableFuture<Integer> worker = CompletableFuture.supplyAsync(s.dispatcher::runOnce);
-            Integer processed;
-            try {
-                processed = worker.get(5, TimeUnit.SECONDS);     // the claim must skip the locked task, not wait for it
-            } catch (Exception e) {
-                throw new AssertionError("the claim blocked on a task locked by another transaction", e);
-            }
-            assertThat(processed).as("the locked task is skipped this pass").isZero();
-            s.machine.fire(id, TaskTransition.MANUAL_RETRY, TransitionRequest.by("operator1")); // ... then the outbox record
-        });
-
-        assertThat(s.dispatcher.runOnce()).as("next pass: the expired lease is recovered").isGreaterThanOrEqualTo(1);
-        assertThat(s.task(id).state()).isEqualTo(TaskState.ACCEPTED);
-        assertThat(emulator.submissions(id)).isEqualTo(1);
     }
 
     @Test

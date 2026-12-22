@@ -1,5 +1,6 @@
 package dev.exchangehub.app.dispatch;
 
+import dev.exchangehub.app.common.RowLocks;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -15,27 +16,32 @@ import org.springframework.stereotype.Repository;
 class OutboxRepository {
 
     private final JdbcClient jdbc;
+    private final RowLocks locks;
 
-    OutboxRepository(JdbcClient jdbc) {
+    OutboxRepository(JdbcClient jdbc, RowLocks locks) {
         this.jdbc = jdbc;
+        this.locks = locks;
     }
 
     static OffsetDateTime ts(Instant i) {
         return i == null ? null : OffsetDateTime.ofInstant(i, ZoneOffset.UTC);
     }
 
-    void insert(UUID id, UUID taskId, OutboxRow.Kind kind, Instant due, String trigger, Instant now) {
+    void insert(UUID id, UUID taskId, OutboxRow.Kind kind, Instant due, String trigger, int consecutiveFailures, Instant now) {
         jdbc.sql("""
-                        insert into dispatch_outbox (id, task_id, kind, state, trigger, next_attempt_at, created_at, updated_at)
-                        values (:id, :task, :kind, 'PENDING', :trigger, :due, :now, :now)""")
+                        insert into dispatch_outbox (id, task_id, kind, state, trigger, consecutive_failures, next_attempt_at, created_at, updated_at)
+                        values (:id, :task, :kind, 'PENDING', :trigger, :failures, :due, :now, :now)""")
                 .param("id", id).param("task", taskId).param("kind", kind.name()).param("trigger", trigger)
-                .param("due", ts(due)).param("now", ts(now)).update();
+                .param("failures", consecutiveFailures).param("due", ts(due)).param("now", ts(now)).update();
     }
 
     /** The active record of a task (at most one, unique index), locked for the rest of the transaction. */
     Optional<OutboxRow> lockActive(UUID taskId) {
-        return jdbc.sql("select * from dispatch_outbox where task_id = :t and state in ('PENDING', 'IN_FLIGHT') for update")
-                .param("t", taskId).query(OutboxRepository::map).optional();
+        return locks.lockTaskThenActiveOutbox(taskId).flatMap(this::findById);
+    }
+
+    Optional<OutboxRow> findById(UUID id) {
+        return jdbc.sql("select * from dispatch_outbox where id = :id").param("id", id).query(OutboxRepository::map).optional();
     }
 
     Optional<OutboxRow> findActive(UUID taskId) {
@@ -52,14 +58,29 @@ class OutboxRepository {
                 .param("t", taskId).param("now", ts(now)).update();
     }
 
-    /** Spec §7.4 step 2: one ready record or one with an expired lease, skipping what other workers hold. */
+    /**
+     * Spec §7.4 step 2, first half: the task of the oldest ready record (or one with an expired lease) is locked, or skipped
+     * when another transaction holds it, so a claim never waits and never locks against the order (see {@link RowLocks}).
+     * The snapshot is not locked on the outbox side yet: call {@link #lockDue} next.
+     */
     Optional<OutboxRow> claimCandidate(Instant now) {
-        return jdbc.sql("""
-                        select * from dispatch_outbox
-                        where (state = 'PENDING' and next_attempt_at <= :now) or (state = 'IN_FLIGHT' and lease_until < :now)
-                        order by next_attempt_at, id limit 1
-                        for update skip locked""")
-                .param("now", ts(now)).query(OutboxRepository::map).optional();
+        return locks.claimCandidate(now).flatMap(c -> findById(c.outboxId()));
+    }
+
+    /** Second half: the outbox row, re-read after the lock, if it is still claimable. */
+    Optional<OutboxRow> lockDue(OutboxRow candidate, Instant now) {
+        return locks.lockTaskThenOutboxIfDue(candidate.taskId(), candidate.id(), now) ? findById(candidate.id()) : Optional.empty();
+    }
+
+    /** A claim that fails must not block the queue: push the record out by a pause and remember why. */
+    void postpone(UUID id, Instant due, int failures, String error, Instant now) {
+        jdbc.sql("""
+                        update dispatch_outbox set
+                               next_attempt_at = case when state = 'PENDING' then :due else next_attempt_at end,
+                               lease_until = case when state = 'IN_FLIGHT' then :due else lease_until end,
+                               consecutive_failures = :f, last_error = :err, version = version + 1, updated_at = :now
+                        where id = :id and state in ('PENDING', 'IN_FLIGHT')""")
+                .param("id", id).param("due", ts(due)).param("f", failures).param("err", error).param("now", ts(now)).update();
     }
 
     /** @return the new version of the record */
@@ -73,9 +94,8 @@ class OutboxRepository {
     }
 
     /** Lease fencing (spec §4.3): true only if the record is still held by this worker at the version it claimed. */
-    boolean lockOwned(UUID id, String owner, long version) {
-        return jdbc.sql("select 1 from dispatch_outbox where id = :id and state = 'IN_FLIGHT' and lease_owner = :o and version = :v for update")
-                .param("id", id).param("o", owner).param("v", version).query(Integer.class).optional().isPresent();
+    boolean lockOwned(UUID taskId, UUID id, String owner, long version) {
+        return locks.lockTaskThenOutboxIfOwned(taskId, id, owner, version);
     }
 
     void reschedule(UUID id, OutboxRow.Kind kind, Instant due, int failures, String lastError, Instant now) {

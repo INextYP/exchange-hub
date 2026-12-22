@@ -19,12 +19,12 @@ class AttemptRepository {
         this.jdbc = jdbc;
     }
 
-    void start(UUID attemptId, UUID taskId, UUID outboxId, OutboxRow.Kind kind, String trigger, Instant now) {
+    void start(UUID attemptId, UUID taskId, UUID outboxId, OutboxRow.Kind kind, String trigger, String actor, Instant now) {
         jdbc.sql("""
                         insert into dispatch_attempt (id, task_id, outbox_id, kind, trigger, actor, started_at, outcome)
                         values (:id, :task, :outbox, :kind, :trigger, :actor, :now, 'IN_FLIGHT')""")
                 .param("id", attemptId).param("task", taskId).param("outbox", outboxId).param("kind", kind.name())
-                .param("trigger", trigger).param("actor", ACTOR).param("now", OutboxRepository.ts(now)).update();
+                .param("trigger", trigger).param("actor", actor).param("now", OutboxRepository.ts(now)).update();
     }
 
     /** The latest attempt of the record that never got an outcome: its worker is gone. @return its id */
@@ -45,6 +45,32 @@ class AttemptRepository {
                         where id = :id and outcome in ('IN_FLIGHT', 'LEASE_EXPIRED')""")
                 .param("id", attemptId).param("outcome", outcome).param("now", OutboxRepository.ts(now)).param("http", httpStatus)
                 .param("cls", errorClass).param("detail", truncate(errorDetail)).param("next", OutboxRepository.ts(nextAttemptAt)).update();
+    }
+
+    /** Whether the task's latest attempt was refused for our own credentials (H11): no per-task alarm in that case. */
+    boolean lastIsConfigurationError(UUID taskId) {
+        return jdbc.sql("select error_class from dispatch_attempt where task_id = :t order by started_at desc, id desc limit 1")
+                .param("t", taskId).query(String.class).optional().filter("CONFIGURATION"::equals).isPresent();
+    }
+
+    /**
+     * Tasks that have been in trouble for longer than the attention threshold and are not flagged yet (spec §4.1): sending
+     * or unknown outcome counted from the first attempt, accepted counted from {@code acceptedAt + resultTimeout}.
+     * Read-only query on {@code tasks}; the flag itself is set through the state machine. Tasks whose last attempt was a
+     * configuration error are left out (H11).
+     */
+    List<UUID> pastAttentionThreshold(Instant sendingCutoff, Instant acceptedCutoff) {
+        return jdbc.sql("""
+                        select t.id from tasks t
+                        where not t.attention_required
+                          and ((t.state in ('PENDING_DISPATCH', 'OUTCOME_UNKNOWN')
+                                and (select min(a.started_at) from dispatch_attempt a where a.task_id = t.id) <= :sending)
+                            or (t.state = 'ACCEPTED' and t.accepted_at <= :accepted))
+                          and coalesce((select a.error_class from dispatch_attempt a where a.task_id = t.id
+                                        order by a.started_at desc, a.id desc limit 1), '') <> 'CONFIGURATION'
+                        order by t.created_at limit 100""")
+                .param("sending", OutboxRepository.ts(sendingCutoff)).param("accepted", OutboxRepository.ts(acceptedCutoff))
+                .query(UUID.class).list();
     }
 
     Optional<Instant> firstStartedAt(UUID taskId) {

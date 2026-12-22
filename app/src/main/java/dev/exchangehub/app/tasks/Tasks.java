@@ -1,6 +1,7 @@
 package dev.exchangehub.app.tasks;
 
 import dev.exchangehub.app.tasks.internal.TaskRepository;
+import dev.exchangehub.app.tasks.internal.UserStatusMapper;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,11 @@ public class Tasks {
 
     Tasks(TaskRepository repo) {
         this.repo = repo;
+    }
+
+    /** The plain-language status of a task, the same one the initiator sees (spec §4.1). */
+    public UserStatusView userStatus(Task task) {
+        return UserStatusMapper.of(task);
     }
 
     @Transactional(readOnly = true)
