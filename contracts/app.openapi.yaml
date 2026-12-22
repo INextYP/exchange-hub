@@ -5,6 +5,7 @@ info:
   description: |
     Main application API. Session-cookie authentication with CSRF protection (ADR-0005):
     `GET /api/auth/csrf` sets the `XSRF-TOKEN` cookie; every mutating request sends it back in `X-XSRF-TOKEN`.
+    The token is rotated on login and cleared on logout, so the client re-reads the cookie after both.
     Errors use RFC 9457 Problem Details (`application/problem+json`) with an extra `code` field.
     Roles: INITIATOR, OPERATOR, SUPERVISOR (see `x-roles` on each operation). Server enforces all checks.
     The TypeScript client in `web/` is generated from this file and must not be edited by hand.
@@ -666,7 +667,7 @@ components:
           type: string
           description: |
             Machine-readable code. 400: MALFORMED_REQUEST. 401: UNAUTHENTICATED, BAD_CREDENTIALS, INVALID_SIGNATURE.
-            403: FORBIDDEN. 404: NOT_FOUND, DEMO_DISABLED. 409: STALE_VERSION, INVALID_TRANSITION, ATTEMPT_IN_FLIGHT,
+            403: FORBIDDEN (role), CSRF_TOKEN_INVALID (missing or stale CSRF token; the client fetches /api/auth/csrf and retries). 404: NOT_FOUND, DEMO_DISABLED. 409: STALE_VERSION, INVALID_TRANSITION, ATTEMPT_IN_FLIGHT,
             RECONCILIATION_STALE, ALREADY_RESOLVED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
             KEEP_CLOSED_NOT_ALLOWED. 503: EXTERNAL_UNAVAILABLE.
         errors:
