@@ -133,10 +133,15 @@ create index ix_inbound_quarantine on inbound_message (received_at desc) where s
 
 -- only messages applied in the same transaction occupy the dedup key (B1)
 create table processed_message (
-    message_id   uuid primary key,
-    inbound_id   uuid references inbound_message (id),          -- null for pull-applied messages (latestResult, reconciliation)
-    decision     text        not null,
-    processed_at timestamptz not null
+    message_id    uuid primary key,
+    operation_key uuid        not null references tasks (id),
+    sequence      integer     not null,
+    source        text        not null check (source in ('CALLBACK', 'STATUS_CHECK')),
+    inbound_id    uuid references inbound_message (id),             -- empty only for STATUS_CHECK (latestResult, reconciliation)
+    decision      text        not null,
+    processed_at  timestamptz not null,
+    constraint uq_processed_operation_sequence unique (operation_key, sequence),
+    constraint ck_processed_source_inbound check ((source = 'STATUS_CHECK') = (inbound_id is null))
 );
 
 -- audit (append-only) ---------------------------------------------------------------------------------

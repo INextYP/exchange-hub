@@ -37,7 +37,9 @@ public enum TaskTransition {
     REJECTION_ACKNOWLEDGED_BY_INITIATOR("T18", EnumSet.of(REJECTED), REJECTED, true),
     DISCREPANCY_RESOLVED("T19", EnumSet.of(COMPLETED, REJECTED), null, true),
     REJECTION_ACKNOWLEDGED_BY_OPERATOR("T20", EnumSet.of(REJECTED), REJECTED, true),
-    /** RESULT for a final task with another outcome, or a reconciliation finding on a final task. */
+    /** A RESULT message that contradicts a final state: the task keeps its state, the result is stored, the flag is set. */
+    RESULT_CONFLICTS_WITH_FINAL("—", EnumSet.of(COMPLETED, REJECTED), null, true),
+    /** A reconciliation finding on a final task (no external result involved). */
     DISCREPANCY_FLAGGED("—", EnumSet.of(COMPLETED, REJECTED), null, true),
     /** Problem lasts longer than {@code attentionAfter} (spec §4.1 flags). */
     ATTENTION_RAISED("—", EnumSet.of(PENDING_DISPATCH, OUTCOME_UNKNOWN, ACCEPTED), null, true),
@@ -54,6 +56,18 @@ public enum TaskTransition {
         this.from = from;
         this.to = to;
         this.bumpsVersion = bumpsVersion;
+    }
+
+    /**
+     * Transitions caused by an external message. They are fired only by {@link ExternalMessages}, which adds the
+     * {@code processed_message} key and the sequence rule (ADR-0001, H06); the public {@code fire} refuses them.
+     */
+    public boolean messageDriven() {
+        return switch (this) {
+            case RESULT_SUCCEEDED, RESULT_FAILED, RESULT_AFTER_CLOSE, RESULT_CONFLICTS_WITH_FINAL,
+                 PROGRESS_ACCEPTED, PROGRESS_REPEATED, PROGRESS_AFTER_CLOSE, SEQUENCE_RECORDED -> true;
+            default -> false;
+        };
     }
 
     public String specId() {

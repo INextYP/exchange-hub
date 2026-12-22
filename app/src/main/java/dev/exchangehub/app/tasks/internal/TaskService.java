@@ -2,6 +2,7 @@ package dev.exchangehub.app.tasks.internal;
 
 import dev.exchangehub.app.audit.AuditLog;
 import dev.exchangehub.app.common.ApiException;
+import dev.exchangehub.app.common.IdGenerator;
 import dev.exchangehub.app.identity.CurrentUser;
 import dev.exchangehub.app.identity.Role;
 import dev.exchangehub.app.tasks.NewTask;
@@ -40,8 +41,10 @@ class TaskService {
     private final JdbcClient jdbc;
     private final Clock clock;
     private final IdempotencyProperties props;
+    private final IdGenerator ids;
 
-    TaskService(TaskRepository repo, TaskStateMachine machine, AuditLog audit, JdbcClient jdbc, Clock clock, IdempotencyProperties props) {
+    TaskService(TaskRepository repo, TaskStateMachine machine, AuditLog audit, JdbcClient jdbc, Clock clock, IdempotencyProperties props, IdGenerator ids) {
+        this.ids = ids;
         this.repo = repo;
         this.machine = machine;
         this.audit = audit;
@@ -59,7 +62,7 @@ class TaskService {
         TaskContent content = TaskContent.of(input);
         String hash = content.hash();
         List<TaskDtos.SimilarTaskHint> similar = similar(user.id(), hash, null);
-        var created = machine.create(new NewTask(UUID.randomUUID(), user.id(), user.username(), key, hash,
+        var created = machine.create(new NewTask(ids.next(), user.id(), user.username(), key, hash,
                 content.type(), content.reference(), content.amount(), content.comment()));
         if (created.isPresent()) {
             return new Created(created.get(), false, similar);

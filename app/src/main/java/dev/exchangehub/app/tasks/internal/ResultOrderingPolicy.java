@@ -24,7 +24,7 @@ public final class ResultOrderingPolicy {
         if (state.isFinal()) {
             ResultOutcome current = state == TaskState.COMPLETED ? ResultOutcome.SUCCEEDED : ResultOutcome.FAILED;
             boolean differs = kind == MessageKind.RESULT && outcome != current;
-            return new Decision(ApplyOutcome.IGNORED_FINAL, differs ? TaskTransition.DISCREPANCY_FLAGGED : TaskTransition.SEQUENCE_RECORDED);
+            return new Decision(ApplyOutcome.IGNORED_FINAL, differs ? TaskTransition.RESULT_CONFLICTS_WITH_FINAL : TaskTransition.SEQUENCE_RECORDED);
         }
         if (state == TaskState.CLOSED_MANUALLY) {
             return kind == MessageKind.RESULT

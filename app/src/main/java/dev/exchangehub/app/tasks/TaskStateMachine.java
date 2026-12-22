@@ -61,16 +61,31 @@ public class TaskStateMachine {
     }
 
     /**
-     * Applies a transition to an existing task.
+     * Applies a transition to an existing task. Transitions caused by an external message
+     * ({@link TaskTransition#messageDriven()}) are refused here with {@link IllegalArgumentException}: they go through
+     * {@link ExternalMessages#apply}, the single entry point (ADR-0001, H06).
      *
      * @throws ApiException 404 NOT_FOUND, 409 STALE_VERSION, 409 INVALID_TRANSITION, 422 VALIDATION_FAILED (missing
      *                      comment), 422 KEEP_CLOSED_NOT_ALLOWED (T15 over a succeeded result)
      */
     @Transactional
     public Task fire(UUID taskId, TaskTransition transition, TransitionRequest rq) {
-        if (transition == TaskTransition.CREATED) {
-            throw new IllegalArgumentException("use create()");
+        if (transition.messageDriven()) {
+            throw new IllegalArgumentException(transition + " is driven by an external message; use ExternalMessages.apply");
         }
+        return doFire(taskId, transition, rq);
+    }
+
+    /** Message-driven transitions; called by {@link ExternalMessages} only (package-private on purpose). */
+    @Transactional
+    Task fireForMessage(UUID taskId, TaskTransition transition, TransitionRequest rq) {
+        if (!transition.messageDriven()) {
+            throw new IllegalArgumentException(transition + " is not message-driven; use fire");
+        }
+        return doFire(taskId, transition, rq);
+    }
+
+    private Task doFire(UUID taskId, TaskTransition transition, TransitionRequest rq) {
         Task t = repo.lock(taskId).orElseThrow(() -> ApiException.notFound("Task not found"));
         if (rq.expectedVersion != null && rq.expectedVersion != t.version()) {
             throw ApiException.conflict("STALE_VERSION", "The task changed; reload it (version " + t.version() + ")");
@@ -113,9 +128,11 @@ public class TaskStateMachine {
             case RESULT_AFTER_CLOSE -> {
                 c.put("discrepancy", true);
                 c.put("external_verdict", ExternalVerdict.RESULT_RECEIVED.name());
-                c.put("external_result_outcome", rq.resultOutcome.name());
-                c.put("external_result_code", rq.resultCode);
-                c.put("external_result_received_at", TaskRepository.ts(now));
+                putExternalResult(c, rq, now);
+            }
+            case RESULT_CONFLICTS_WITH_FINAL -> {
+                c.put("discrepancy", true);
+                putExternalResult(c, rq, now); // the operator must see what the external system actually said (T19)
             }
             case CLOSED_BY_OPERATOR -> {
                 c.put("close_reason", rq.reason);
@@ -187,6 +204,12 @@ public class TaskStateMachine {
         if (rq.resultOutcome != null) {
             details.put("resultOutcome", rq.resultOutcome.name());
         }
+        if (rq.resultCode != null) {
+            details.put("resultCode", rq.resultCode);
+        }
+        if (rq.resultMessage != null) {
+            details.put("resultMessage", rq.resultMessage);
+        }
         if (after.discrepancy() != t.discrepancy()) {
             details.put("discrepancy", after.discrepancy());
         }
@@ -206,6 +229,12 @@ public class TaskStateMachine {
     private static void clearAttention(Map<String, Object> c) {
         c.put("attention_required", false);
         c.put("attention_since", null);
+    }
+
+    private static void putExternalResult(Map<String, Object> c, TransitionRequest rq, Instant now) {
+        c.put("external_result_outcome", rq.resultOutcome.name());
+        c.put("external_result_code", rq.resultCode);
+        c.put("external_result_received_at", TaskRepository.ts(now));
     }
 
     private static void putResult(Map<String, Object> c, ResultOutcome outcome, TransitionRequest rq) {
