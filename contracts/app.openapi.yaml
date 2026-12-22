@@ -230,6 +230,21 @@ paths:
               schema: { $ref: '#/components/schemas/TaskDetails' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /api/operator/integration-status:
+    get:
+      tags: [operator]
+      operationId: getIntegrationStatus
+      x-roles: [OPERATOR, SUPERVISOR]
+      summary: One shared integration alarm instead of per-task alarms (H11)
+      description: 'While the external system rejects our client token (401/403), affected tasks keep retrying without per-task attention flags; this single status says why. Cleared by the first response that passes the token check.'
+      responses:
+        '200':
+          description: Current integration status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IntegrationStatus' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
   /api/operator/tasks/{taskId}/retry:
     post:
       tags: [operator]
@@ -830,6 +845,15 @@ components:
           type: [object, 'null']
           additionalProperties: true
           description: 'Structured context of the entry, e.g. transition id, sequence, resultCode; on a manual close that clears a discrepancy flag, `discrepancyCleared` = {auditId, action, at, actor, reason} of the entry that raised it (H09).'
+    IntegrationStatus:
+      type: object
+      required: [clientTokenRejected, waitingTasks]
+      properties:
+        clientTokenRejected: { type: boolean, description: The external system rejects our client token (401/403). }
+        since: { type: [string, 'null'], format: date-time, description: First rejection of the current episode. }
+        lastRejectedAt: { type: [string, 'null'], format: date-time }
+        lastHttpStatus: { type: [integer, 'null'] }
+        waitingTasks: { type: integer, minimum: 0, description: Tasks whose last attempt failed with a configuration error and that keep retrying. }
     AuditPage:
       type: object
       required: [items, page, size, totalElements, totalPages]
