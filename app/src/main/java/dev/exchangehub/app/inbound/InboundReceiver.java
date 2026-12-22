@@ -13,6 +13,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -33,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 class InboundReceiver {
 
+    private static final Logger log = LoggerFactory.getLogger(InboundReceiver.class);
     static final String ACTOR = "system:inbound";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -91,8 +94,27 @@ class InboundReceiver {
         return process(id, body);
     }
 
-    /** Parse, check and apply a stored RECEIVED row. Used by the request path and by {@link InboundReprocessor}. */
+    /**
+     * Parse, check and apply a stored RECEIVED row. Used by the request path and by {@link InboundReprocessor}. Any failure
+     * (including an {@link ApiException} of the state machine: 409, 404, 422) leaves the row RECEIVED, since the apply
+     * transaction has rolled back by the time it is caught here, and becomes {@code 503 INBOUND_PROCESSING_FAILED}: a stored
+     * message never gets a 4xx, or the sender would stop redelivering (H07). The log line carries the id and the code, no body.
+     */
     Receipt process(UUID inboundId, byte[] body) {
+        try {
+            return processStored(inboundId, body);
+        } catch (RuntimeException e) {
+            String code = e instanceof ApiException a ? a.code() : e.getClass().getSimpleName();
+            if (e instanceof ApiException) {
+                log.warn("processing of inbound message {} failed ({}), it stays RECEIVED", inboundId, code);
+            } else {
+                log.warn("processing of inbound message {} failed ({}), it stays RECEIVED", inboundId, code, e);
+            }
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "INBOUND_PROCESSING_FAILED", "The message is stored and will be processed again");
+        }
+    }
+
+    private Receipt processStored(UUID inboundId, byte[] body) {
         MessageParser.Result parsed = MessageParser.parse(body);
         if (parsed.parsed() == null) {
             quarantine(inboundId, parsed.reason(), parsed.detail());
@@ -145,11 +167,11 @@ class InboundReceiver {
         byte[] stored = body.length > props.maxBodyBytes() ? Arrays.copyOf(body, props.maxBodyBytes()) : body;
         boolean quarantined = "QUARANTINED".equals(status);
         jdbc.sql("""
-                        insert into inbound_message (id, received_at, raw_body, content_type, headers, status, signature_valid, decision,
+                        insert into inbound_message (id, received_at, raw_body, content_type, headers, status, decision,
                             quarantine_reason, quarantine_detail, processed_at)
-                        values (:id, :at, :body, :ct, cast(:headers as jsonb), :status, :sig, :decision, :reason, :detail, :processedAt)""")
+                        values (:id, :at, :body, :ct, cast(:headers as jsonb), :status, :decision, :reason, :detail, :processedAt)""")
                 .param("id", id).param("at", ts(at)).param("body", stored).param("ct", headers.get("Content-Type"))
-                .param("headers", JSON.writeValueAsString(headers)).param("status", status).param("sig", true)
+                .param("headers", JSON.writeValueAsString(headers)).param("status", status)
                 .param("decision", quarantined ? "QUARANTINED" : null)
                 .param("reason", reason).param("detail", detail).param("processedAt", quarantined ? ts(at) : null)
                 .update();

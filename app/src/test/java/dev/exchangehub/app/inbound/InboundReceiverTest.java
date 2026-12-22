@@ -2,8 +2,10 @@ package dev.exchangehub.app.inbound;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.exchangehub.app.common.ApiException;
 import dev.exchangehub.app.support.Api;
 import dev.exchangehub.app.support.TestSystem;
+import dev.exchangehub.app.tasks.ExternalMessages;
 import dev.exchangehub.app.tasks.NewTask;
 import dev.exchangehub.app.tasks.OperationType;
 import dev.exchangehub.app.tasks.TaskStateMachine;
@@ -15,8 +17,17 @@ import java.util.Map;
 import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
+import org.mockito.Mockito;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** Module-level checks of the receiving pipeline (spec 7.5): raw first, size limits, reprocessing. Real database, real beans. */
 class InboundReceiverTest {
@@ -77,8 +88,9 @@ class InboundReceiverTest {
     }
 
     @Test
-    void aStuckRecordIsCheckedAgainstItsReceivedTimeNotTheCurrentTime() throws Exception {
-        // a valid message that waited longer than the 300 s window for reprocessing must still be applied
+    void aStuckRecordIsReprocessedAfterALongerWaitThanTheSignatureWindow() throws Exception {
+        // a valid message that waited longer than the 300 s window for reprocessing must still be applied: the signature was
+        // checked on receipt (H14) and is not checked again
         UUID task = newTask();
         byte[] body = message(UUID.randomUUID(), task, 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8);
         system.inboundFaults.crashAfterRawSave(1);
@@ -88,7 +100,7 @@ class InboundReceiverTest {
         system.app().getBean(InboundReprocessor.class).runOnce();
 
         assertThat(system.appCount("select count(*) from inbound_message where status = 'PROCESSED'")).isEqualTo(1);
-        assertThat(system.appCount("select count(*) from inbound_message where quarantine_reason = 'INVALID_SIGNATURE'")).isZero();
+        assertThat(system.appCount("select count(*) from inbound_message")).as("reprocessing adds no rows").isEqualTo(1);
     }
 
     @Test
@@ -130,5 +142,135 @@ class InboundReceiverTest {
         assertThat(r.status()).isEqualTo(200);
         assertThat(r.at("/status").asString()).isEqualTo("QUARANTINED");
         assertThat(system.appCount("select count(*) from inbound_message where quarantine_reason = 'SCHEMA_VIOLATION'")).isEqualTo(1);
+    }
+
+    /** The real receiver wired to a {@link ExternalMessages} whose {@code apply} fails for the given operation key. */
+    private InboundReceiver receiverFailingFor(UUID operationKey, RuntimeException failure) {
+        var ctx = system.app();
+        ExternalMessages failing = Mockito.mock(ExternalMessages.class, AdditionalAnswers.delegatesTo(ctx.getBean(ExternalMessages.class)));
+        Mockito.doThrow(failure).when(failing).apply(Mockito.argThat(m -> m != null && operationKey.equals(m.operationKey())));
+        return new InboundReceiver(ctx.getBean(InboundProperties.class), ctx.getBean(SignatureVerifier.class), InboundFaultInjector.NONE,
+                ctx.getBean(SignatureRejections.class), failing, ctx.getBean(JdbcClient.class), system.clock, ctx.getBean(PlatformTransactionManager.class));
+    }
+
+    private static void receive(InboundReceiver receiver, byte[] body, long epochSecond) throws Exception {
+        String ts = Long.toString(epochSecond);
+        receiver.receive(body, "application/json", ts, sign(ts, body), "127.0.0.1");
+    }
+
+    @Test
+    void aFailureInApplyIsA503AndLeavesTheRecordReceivedSoTheSenderRedelivers() throws Exception {
+        // H07: a stored message never gets 4xx. ApiException from the state machine (409, 404, 422) must not reach the sender as such.
+        UUID task = newTask();
+        InboundReceiver receiver = receiverFailingFor(task, ApiException.conflict("INVALID_TRANSITION", "no such transition"));
+        byte[] body = message(UUID.randomUUID(), task, 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8);
+
+        ApiException e = org.junit.jupiter.api.Assertions.assertThrows(ApiException.class,
+                () -> receive(receiver, body, system.clock.instant().getEpochSecond()));
+
+        assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(e.code()).isEqualTo("INBOUND_PROCESSING_FAILED");
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED'")).isEqualTo(1);
+        assertThat(system.appCount("select count(*) from processed_message")).as("the apply transaction rolled back").isZero();
+    }
+
+    @Test
+    void aStuckRowThatKeepsFailingDoesNotBlockANewerOneAndIsRetriedWithBackoff() throws Exception {
+        UUID bad = newTask();
+        UUID good = newTask();
+        InboundReceiver failing = receiverFailingFor(bad, new IllegalStateException("boom"));
+        system.inboundFaults.crashAfterRawSave(2);
+        for (UUID op : new UUID[] {bad, good}) {
+            byte[] body = message(UUID.randomUUID(), op, 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8);
+            post(body); // both stay RECEIVED (crash after the raw save), the bad one is older
+            system.clock.advance(Duration.ofSeconds(1));
+        }
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED'")).isEqualTo(2);
+        system.clock.advance(Duration.ofSeconds(61));
+        var ctx = system.app();
+        InboundReprocessor reprocessor = new InboundReprocessor(ctx.getBean(JdbcClient.class), system.clock, ctx.getBean(InboundProperties.class), failing, 1);
+
+        assertThat(reprocessor.runOnce()).as("batch of 1: the oldest (bad) row fails").isZero();
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED' and process_attempts = 1 and next_process_at > ?",
+                java.sql.Timestamp.from(system.clock.instant()))).as("pushed back with a backoff").isEqualTo(1);
+        assertThat(reprocessor.runOnce()).as("the older row is not due: the newer one is taken").isEqualTo(1);
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'PROCESSED'")).isEqualTo(1);
+
+        system.clock.advance(Duration.ofSeconds(31));
+        assertThat(reprocessor.runOnce()).as("due again, fails again").isZero();
+        assertThat(system.appCount("select count(*) from inbound_message where status = 'RECEIVED' and process_attempts = 2")).isEqualTo(1);
+    }
+
+    @Test
+    void twoInstancesRunningTheReprocessorAtTheSameTimeProcessAStuckRowOnce() throws Exception {
+        UUID task = newTask();
+        system.inboundFaults.crashAfterRawSave(1);
+        post(message(UUID.randomUUID(), task, 1, "PROGRESS", null).getBytes(StandardCharsets.UTF_8));
+        system.clock.advance(Duration.ofSeconds(61));
+        InboundReprocessor reprocessor = system.app().getBean(InboundReprocessor.class);
+
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Integer> run = () -> {
+                barrier.await();
+                return reprocessor.runOnce();
+            };
+            var a = pool.submit(run);
+            var b = pool.submit(run);
+            assertThat(a.get() + b.get()).as("exactly one of the two claims the row").isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(system.appCount("select count(*) from processed_message")).isEqualTo(1);
+        assertThat(system.appCount("select count(*) from audit_log where task_id = ? and action = 'PROGRESS_ACCEPTED'", task)).isEqualTo(1);
+    }
+
+    private static String warnLines(ListAppender<ILoggingEvent> appender) {
+        return appender.list.stream().filter(e -> e.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage)
+                .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    @Test
+    void aRejectedMessageIncrementsTheMetricAndLogsOneLineWithoutTheBody() throws Exception {
+        // H14.3: the attack is visible in the metrics and in the log, and the log never carries the body
+        MeterRegistry meters = system.app().getBean(MeterRegistry.class);
+        double before = meters.counter("inbound.signature.rejected", "reason", "signature").count();
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SignatureRejections.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            String marker = "SECRET-BODY-MARKER-" + UUID.randomUUID();
+            byte[] body = ("{\"note\":\"" + marker + "\"}").getBytes(StandardCharsets.UTF_8);
+            String ts = Long.toString(system.clock.instant().getEpochSecond());
+
+            Api.Res r = Api.anonymous().withoutCsrf().post("/api/inbound/results", new String(body, StandardCharsets.ISO_8859_1),
+                    Map.of("X-Timestamp", ts, "X-Signature", "sha256=" + "0".repeat(64)));
+
+            assertThat(r.status()).isEqualTo(401);
+            assertThat(meters.counter("inbound.signature.rejected", "reason", "signature").count()).isEqualTo(before + 1);
+            assertThat(warnLines(appender)).contains("reason=signature").contains("bodyBytes=" + body.length).doesNotContain(marker);
+            assertThat(appender.list).as("one line per rejection").hasSize(1);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void valuesFromTheRequestCannotBreakTheLogLine() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SignatureRejections.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            system.app().getBean(SignatureRejections.class).record(SignatureVerifier.Result.MISSING_HEADERS, "1.2.3.4",
+                    "a\nb\rc\u0085d\u2028e\u2029f\u0000g", 3);
+
+            String line = warnLines(appender);
+            assertThat(line).contains("a?b?c?d?e?f?g").doesNotContain("\n").doesNotContain("\u0085").doesNotContain("\u2028").doesNotContain("\u2029");
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 }

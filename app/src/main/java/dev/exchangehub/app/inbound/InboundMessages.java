@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class InboundMessages {
 
-    public record Entry(UUID id, UUID messageId, Instant receivedAt, String rawBody, boolean signatureValid, Integer sequence, String kind,
+    public record Entry(UUID id, UUID messageId, Instant receivedAt, String rawBody, Integer sequence, String kind,
                         String outcome, String decision, String decisionNote) { }
 
     private final JdbcClient jdbc;
@@ -26,12 +26,12 @@ public class InboundMessages {
     @Transactional(readOnly = true)
     public List<Entry> forTask(UUID taskId) {
         return jdbc.sql("""
-                        select id, message_id, received_at, raw_body, signature_valid, sequence, kind, outcome, decision, decision_note
+                        select id, message_id, received_at, raw_body, sequence, kind, outcome, decision, decision_note
                         from inbound_message where task_id = :t and decision is not null order by received_at, id""")
                 .param("t", taskId)
                 .query((rs, i) -> new Entry(rs.getObject("id", UUID.class), rs.getObject("message_id", UUID.class),
                         rs.getObject("received_at", OffsetDateTime.class).toInstant(), new String(rs.getBytes("raw_body"), StandardCharsets.UTF_8),
-                        rs.getBoolean("signature_valid"), rs.getObject("sequence", Integer.class), rs.getString("kind"), rs.getString("outcome"),
+                        rs.getObject("sequence", Integer.class), rs.getString("kind"), rs.getString("outcome"),
                         rs.getString("decision"), rs.getString("decision_note")))
                 .list();
     }

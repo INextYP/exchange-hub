@@ -110,7 +110,6 @@ create table inbound_message (
     content_type       text,
     headers            jsonb       not null,                        -- object of selected headers
     status             text        not null check (status in ('RECEIVED', 'PROCESSED', 'QUARANTINED')),
-    signature_valid    boolean,
     message_id         uuid,
     operation_key      uuid,
     task_id            uuid references tasks (id),
@@ -124,7 +123,9 @@ create table inbound_message (
     resolved_by        text,
     resolved_at        timestamptz,
     resolution_comment text,
-    processed_at       timestamptz
+    processed_at       timestamptz,
+    process_attempts   integer     not null default 0,                -- background reprocessing claims (optimistic, ADR-0009)
+    next_process_at    timestamptz                                    -- backoff: not before this instant
 );
 
 create index ix_inbound_task on inbound_message (task_id, received_at);
