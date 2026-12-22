@@ -20,8 +20,8 @@ class InfrastructureTest {
         assertThat(system.appCount("select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('operations', 'executions', 'execution_queue')")).isZero();
         assertThat(system.emulatorCount("select count(*) from information_schema.tables where table_schema = 'public' and table_name = 'executions'")).isEqualTo(1);
         assertThat(system.emulatorCount("select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('tasks', 'dispatch_outbox', 'audit_log')")).isZero();
-        assertThat(system.appDb().url()).endsWith(TestDatabases.APP_DB);
-        assertThat(system.emulatorDb().url()).endsWith(TestDatabases.EMULATOR_DB);
+        assertThat(system.appDb().url()).endsWith(TestDatabases.withSuffix(TestDatabases.APP_DB));
+        assertThat(system.emulatorDb().url()).endsWith(TestDatabases.withSuffix(TestDatabases.EMULATOR_DB));
     }
 
     @Test

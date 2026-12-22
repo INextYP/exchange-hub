@@ -13,6 +13,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  *   <li>otherwise (CI) → one Testcontainers {@code postgres:17} for the whole JVM.</li>
  * </ul>
  * In both cases two separate databases are created: one for the app and one for the emulator (D08).
+ * <p>{@code TEST_DB_SUFFIX} (empty by default) is appended to every test database name, so parallel worktrees on one server
+ * use their own databases and never drop each other's ({@code TEST_DB_SUFFIX=_op ./gradlew ...}). Never rename them in code.
  */
 public final class TestDatabases {
 
@@ -44,7 +46,21 @@ public final class TestDatabases {
         return container == null ? "external PostgreSQL (TEST_DB_URL)" : "Testcontainers postgres:17";
     }
 
-    private static Db database(String name) {
+    /** {@code base} plus the {@code TEST_DB_SUFFIX} environment variable (empty by default). */
+    public static String withSuffix(String base) {
+        return suffixed(base, System.getenv("TEST_DB_SUFFIX"));
+    }
+
+    static String suffixed(String base, String suffix) {
+        String s = suffix == null ? "" : suffix;
+        if (!s.matches("[a-z0-9_]{0,24}")) {
+            throw new IllegalArgumentException("TEST_DB_SUFFIX must match [a-z0-9_]{0,24}, got '" + s + "'");
+        }
+        return base + s;
+    }
+
+    private static Db database(String baseName) {
+        String name = withSuffix(baseName);
         Db a = admin();
         ensureDatabase(a, name);
         String base = a.url().substring(0, a.url().lastIndexOf('/') + 1);
