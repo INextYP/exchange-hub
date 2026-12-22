@@ -78,24 +78,42 @@ public final class Emulator {
     }
 
     public ConfigurableApplicationContext start(int serverPort, String clientToken, String adminToken, String secret,
-            String callbackUrl) {
+            String callbackUrl, String... extraArgs) {
+        java.util.List<String> args = new java.util.ArrayList<>(java.util.List.of(
+                "--spring.config.name=" + EmulatorApplication.CONFIG_NAME,
+                "--server.port=" + serverPort,
+                "--spring.datasource.url=" + db.url(),
+                "--spring.datasource.username=" + db.user(),
+                "--spring.datasource.password=" + db.password(),
+                "--emulator.client-token=" + clientToken,
+                "--emulator.admin-token=" + adminToken,
+                "--emulator.callback-url=" + callbackUrl,
+                "--emulator.hmac-secret=" + secret,
+                "--emulator.scheduler-enabled=false"));
+        args.addAll(java.util.List.of(extraArgs));
         return new SpringApplicationBuilder(EmulatorApplication.class)
                 .initializers(c -> c.getBeanFactory().registerSingleton("testClock", clock))
-                .run("--spring.config.name=" + EmulatorApplication.CONFIG_NAME,
-                        "--server.port=" + serverPort,
-                        "--spring.datasource.url=" + db.url(),
-                        "--spring.datasource.username=" + db.user(),
-                        "--spring.datasource.password=" + db.password(),
-                        "--emulator.client-token=" + clientToken,
-                        "--emulator.admin-token=" + adminToken,
-                        "--emulator.callback-url=" + callbackUrl,
-                        "--emulator.hmac-secret=" + secret,
-                        "--emulator.scheduler-enabled=false");
+                .run(args.toArray(String[]::new));
     }
+
+    private String[] sharedArgs = {};
 
     public void restart() {
         ctx.close();
-        ctx = start(port, CLIENT_TOKEN, ADMIN_TOKEN, SECRET);
+        ctx = start(port, CLIENT_TOKEN, ADMIN_TOKEN, SECRET, receiver.url(), sharedArgs);
+    }
+
+    /** Restarts the shared emulator with extra arguments (for example the test-only dedup switch). */
+    public void restartWith(String... extraArgs) {
+        sharedArgs = extraArgs;
+        restart();
+    }
+
+    /** Back to the default configuration after a test that changed it. */
+    public void ensureDefaultConfig() {
+        if (sharedArgs.length > 0) {
+            restartWith();
+        }
     }
 
     public ConfigurableApplicationContext context() {

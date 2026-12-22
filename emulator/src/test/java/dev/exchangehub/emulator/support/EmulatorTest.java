@@ -10,6 +10,7 @@ public abstract class EmulatorTest {
     @BeforeEach
     void resetEmulator() {
         emu = Emulator.get();
+        emu.ensureDefaultConfig();
         emu.reset();
         emu.setFaults();
     }

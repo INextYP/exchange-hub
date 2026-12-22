@@ -50,11 +50,14 @@ class ExecutionTest extends EmulatorTest {
     void anExistingExecutionFactPreventsASecondExecution() {
         UUID key = UUID.randomUUID();
         emu.submit(key, "CONTRACT-001", "100.00");
-        // the execution fact already exists (e.g. recorded by a concurrent worker): the primary key forbids another
+        // the guard already holds a recorded fact (e.g. from before a forget): nothing is executed, the repeat is counted
         insertExecution(key);
         emu.pump();
-        assertThat(emu.executionCount(key)).isEqualTo(1);
+        assertThat(emu.executionCount(key)).as("the independent sensor saw no execution").isZero();
         assertThat(emu.count("select count(*) from executions where operation_key = ?", key)).isEqualTo(1);
+        assertThat(emu.admin("GET", "/api/v1/admin/operations/" + key + "/executions", null).at("/duplicatesSuppressed").asInt())
+                .isEqualTo(1);
+        assertThat(emu.status(key).at("/status").asString()).isEqualTo("COMPLETED");
         assertThat(emu.count("select count(*) from execution_queue")).as("queue drained").isZero();
     }
 
