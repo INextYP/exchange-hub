@@ -128,6 +128,19 @@ jobs:
           curl -fsS -b "$jar" http://localhost:8080/api/auth/me | grep -q '"initiator1"'
           docker compose logs app | grep -q 'DEMO MODE'
           docker compose logs emulator | grep -q 'DEMO MODE'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # H18: the whole MVP path against the clean compose, on every PR (report: one line per check, emulator counters at the end)
+      - name: MVP smoke run
+        run: node scripts/mvp-smoke.mjs --app http://localhost:8080 --emulator http://localhost:8081 | tee mvp-smoke.txt
+      - name: Upload the MVP smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mvp-smoke
+          path: mvp-smoke.txt
+        continue-on-error: true
       - name: Without the demo profile the DEMO-ONLY secrets are refused
         run: |
           set -uo pipefail
