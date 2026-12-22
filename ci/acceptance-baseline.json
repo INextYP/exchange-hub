@@ -1,6 +1,6 @@
 {
   "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
-  "green": 47,
+  "green": 50,
   "tests": [
     "AccessControlAcceptanceTest.sSec1_initiatorCannotSeeSomeoneElsesTask",
     "AccessControlAcceptanceTest.sSec2_rolesDoNotMix",
@@ -38,7 +38,10 @@
     "InboundAcceptanceTest.sD05_5_invalidSignatureIsQuarantinedAndDoesNotBlockTheRealMessage",
     "InboundAcceptanceTest.sD05_6_crashBetweenRawSaveAndApplyIsRecoveredByRedelivery",
     "InboundAcceptanceTest.sD05_7_stuckReceivedMessagesAreReprocessedInBackground",
+    "InboundAcceptanceTest.sD06_5_aResultPushedAfterAManualCloseRaisesTheDiscrepancyFlag",
     "InboundAcceptanceTest.sSec10_aFreshTimestampWithAnOldSignatureIsRejected",
+    "InboundAcceptanceTest.sSec8_signatureIsCheckedBeforeAnyProcessingAndAForgedResultChangesNothing",
+    "InboundAcceptanceTest.sSec9_aReplayedSignedMessageOutsideTheTimeWindowIsRejected",
     "IntegrationStatusAcceptanceTest.sIntegration1_rejectedTokenIsOneSharedAlarmTasksKeepRetryingAndLeaveWhenFixed",
     "ResultOrderingAcceptanceTest.sD04_2_reorderedProgressAfterResultIsIgnoredAsStale",
     "ResultOrderingAcceptanceTest.sD04_3_duplicateDeliveryIsRecordedAsDuplicate",
