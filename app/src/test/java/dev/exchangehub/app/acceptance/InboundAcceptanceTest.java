@@ -99,4 +99,33 @@ class InboundAcceptanceTest extends AcceptanceTest {
         assertThat(list(Api.as("operator1").get("/api/operator/quarantine").at("/items")))
                 .anySatisfy(i -> assertThat(i.get("reason").asString()).isEqualTo("UNKNOWN_OPERATION"));
     }
+
+    @Test
+    void sD05_12_garbageIsAnswered2xxSoItNeverStopsDeliveryOfRealResults() {
+        // H07: every stored message, quarantined included, gets 2xx; 4xx only for a bad signature or token
+        assertThat(emulator.injectGarbage().status()).isEqualTo(202);
+        UUID id = createTask("CONTRACT-001");
+
+        pump();
+
+        assertThat(system.emulatorCount("select count(*) from garbage_messages where state = 'DELIVERED'"))
+                .as("the app answered 2xx to the garbage message: the emulator marked it delivered, not rejected").isEqualTo(1);
+        assertThat(system.emulatorCount("select count(*) from outbound_messages where state = 'REJECTED'")).isZero();
+        assertThat(state(id)).as("the real result after the garbage is delivered and applied").isEqualTo("COMPLETED");
+        assertThat(list(Api.as("operator1").get("/api/operator/quarantine").at("/items")))
+                .anySatisfy(i -> assertThat(i.get("reason").asString()).isEqualTo("UNPARSEABLE"));
+    }
+
+    @Test
+    void sD05_13_oversizeSignedMessageIsQuarantinedWith200() {
+        String body = "{\"padding\":\"" + "x".repeat(100 * 1024) + "\"}";
+
+        Api.Res r = postInbound(body, true);
+
+        assertThat(r.status()).as("stored in quarantine, so 2xx (H07): %s", r.status()).isEqualTo(200);
+        assertThat(r.at("/status").asString()).isEqualTo("QUARANTINED");
+        assertThat(list(Api.as("operator1").get("/api/operator/quarantine").at("/items")))
+                .anySatisfy(i -> assertThat(i.get("reason").asString()).isEqualTo("PAYLOAD_TOO_LARGE"));
+        assertThat(system.appCount("select max(octet_length(raw_body)) from inbound_message")).isEqualTo(64 * 1024);
+    }
 }
