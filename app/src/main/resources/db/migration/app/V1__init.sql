@@ -134,7 +134,7 @@ create index ix_inbound_quarantine on inbound_message (received_at desc) where s
 -- only messages applied in the same transaction occupy the dedup key (B1)
 create table processed_message (
     message_id   uuid primary key,
-    inbound_id   uuid        not null references inbound_message (id),
+    inbound_id   uuid references inbound_message (id),          -- null for pull-applied messages (latestResult, reconciliation)
     decision     text        not null,
     processed_at timestamptz not null
 );
