@@ -113,11 +113,15 @@ async function main() {
   ok(Array.isArray(done.json.timeline) && done.json.timeline.length > 0, 'initiator sees a plain-language timeline', done.json.timeline);
   ok((await executions(a.id)).executionCount === 1, 'emulator executed A exactly once', await executions(a.id));
 
-  section('lost response → status check → no second execution (D03)');
+  section('lost response → recovered without a second execution (D03)');
+  // the emulator executes and commits, then holds the HTTP answer beyond the app read timeout (5 s)
   await admin('PUT', '/api/v1/admin/faults', { loseResponseNext: 1, loseResponseDelayMs: 20000 });
   const b = await create(initiator, `SMOKE-${run}-B`);
   await waitFor('task B COMPLETED', () => initiator.get(`/api/tasks/${b.id}`), (r) => r.json?.state === 'COMPLETED');
-  ok((await executions(b.id)).executionCount === 1, 'emulator executed B exactly once', await executions(b.id));
+  const faultsAfterB = (await admin('GET', '/api/v1/admin/faults')).json;
+  ok(faultsAfterB.loseResponseNext === 0, 'the lost-response fault really fired on B', faultsAfterB);
+  const exB = await executions(b.id);
+  ok(exB.executionCount === 1, 'emulator executed B exactly once (result by push or by status check, never a resend that executes)', exB);
   await admin('POST', '/api/v1/admin/faults/reset');
 
   section('garbage → quarantine, answered 2xx, operator resolves it (D05)');
@@ -128,21 +132,20 @@ async function main() {
   ok((await operator.post(`/api/operator/quarantine/${item.id}/resolve`, { comment: 'Мусор, проверено smoke' })).status === 200, 'operator resolves quarantine', '');
 
   section('manual close needs a reason, is not counted as completed (D06)');
-  await admin('PUT', '/api/v1/admin/faults', { dropResultNext: 1, executionDelayMs: 1000 });
+  // execution far in the future: C stays ACCEPTED, so the close below is deterministic (no race with a result)
+  await admin('PUT', '/api/v1/admin/faults', { executionDelayMs: 3_600_000 });
   const c = await create(initiator, `SMOKE-${run}-C`);
-  const accepted = await waitFor('task C ACCEPTED', () => operator.get(`/api/operator/tasks/${c.id}`), (r) => r.json?.task?.state === 'ACCEPTED');
-  await admin('POST', '/api/v1/admin/faults/reset');
-  const v = accepted.json.task.version;
+  await waitFor('task C ACCEPTED', () => operator.get(`/api/operator/tasks/${c.id}`), (r) => r.json?.task?.state === 'ACCEPTED');
+  const v = (await operator.get(`/api/operator/tasks/${c.id}`)).json.task.version;
   const noReason = await operator.post(`/api/operator/tasks/${c.id}/close`, { expectedVersion: v, reason: '' });
   ok(noReason.status === 422, 'close without a reason → 422', noReason.text);
   const closed = await operator.post(`/api/operator/tasks/${c.id}/close`, { expectedVersion: v, reason: 'Smoke: закрыто вручную' });
-  if (closed.status === 409) {
-    console.log('  ..  C changed before the close (the dispatcher already recovered the dropped result by status) - acceptable');
-  } else {
-    ok(closed.status === 200, 'operator closes C with a reason', closed.text);
-    const again = await operator.post(`/api/operator/tasks/${c.id}/close`, { expectedVersion: v, reason: 'Smoke: второй клик' });
-    ok(again.status === 409 && again.json?.code === 'STALE_VERSION', 'a second click with the old version → 409 STALE_VERSION', again.text);
-  }
+  ok(closed.status === 200, 'operator closes C with a reason', closed.text);
+  const again = await operator.post(`/api/operator/tasks/${c.id}/close`, { expectedVersion: v, reason: 'Smoke: второй клик' });
+  ok(again.status === 409 && again.json?.code === 'STALE_VERSION', 'a second click with the old version → 409 STALE_VERSION', again.text);
+  const cView = (await initiator.get(`/api/tasks/${c.id}`)).json;
+  ok(cView.state === 'CLOSED_MANUALLY' && cView.userStatus?.tone !== 'success' && cView.userStatus?.code !== 'COMPLETED', 'the initiator does not see C as completed (not green)', cView.userStatus);
+  await admin('POST', '/api/v1/admin/faults/reset');
 
   section('report shows only real results; audit records who and why');
   const to = new Date(Date.now() + 3600_000).toISOString();
@@ -150,12 +153,10 @@ async function main() {
   ok(report.status === 200, 'supervisor gets the report', report.text);
   const ids = (report.json.items ?? []).map((i) => i.taskId ?? i.id);
   ok(ids.includes(a.id) && ids.includes(b.id), 'A and B (real results) are in the report', ids);
-  ok(!ids.includes(c.id) || closed.status === 409, 'C (closed manually) is not counted as completed', ids);
+  ok(!ids.includes(c.id), 'C (closed manually) is not counted as completed', ids);
   const audit = await supervisor.get(`/api/audit?taskId=${c.id}`);
   ok(audit.status === 200 && audit.json.items.length > 0, 'audit trail for C', audit.text);
-  if (closed.status === 200) {
-    ok(audit.json.items.some((e) => e.actor === 'operator1' && e.reason === 'Smoke: закрыто вручную'), 'audit: operator1 closed C with the reason', audit.json.items);
-  }
+  ok(audit.json.items.some((e) => e.actor === 'operator1' && e.reason === 'Smoke: закрыто вручную'), 'audit: operator1 closed C with the reason', audit.json.items);
 
   section('reconciliation and the independent sensor');
   const rec = await operator.post('/api/reconciliation/runs', {});
