@@ -77,8 +77,14 @@ jobs:
           set -euo pipefail
           curl -fsS http://localhost:8080/actuator/health
           curl -fsS http://localhost:8081/actuator/health
-          # let the tasks still in flight after the seed finish before the measurement
-          sleep 10
+          # a failed seed makes the health DEGRADED (HTTP 200), and the measurement would run on an empty or partial database
+          # while the artifact says "$DEMO_SEED_TASKS tasks" (review #5032701200)
+          seed=$(curl -fsS http://localhost:8080/actuator/health | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{console.log(JSON.parse(d).components?.demoSeed?.status??"missing")}catch{console.log("unreadable")}})')
+          echo "demoSeed status: $seed"
+          if [ "$seed" != "UP" ]; then
+            echo "::error::the demo seed is not UP (status: $seed): the load run would not measure $DEMO_SEED_TASKS tasks. See the container logs."
+            exit 1
+          fi
       - name: Load run
         run: |
           set -euo pipefail
