@@ -70,6 +70,160 @@
       "role": "reviewer",
       "phase": "3",
       "outcome": "done: 0 BLOCKER, 2 MAJOR, 9 MINOR, 3 NIT; всё закрыто"
+    },
+    "a8c703214dddc168c": {
+      "task": "PR5 feat/inbound-results: подпись и окно до разбора, сырое до разбора, карантин с 2xx, применение через ExternalMessages, фоновая дообработка, карантин оператора; доказательства H13; worktree .worktrees/inbound",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: PR5 + H14 (3aadb54 → c6f03e7), быстрые 117, приёмочные 50/67 после исправления дефекта S-SEC-8/9 основной сессией; PR #6"
+    },
+    "ae419ce88049e4354": {
+      "task": "ревью PR #6 (приём входящих) свежим контекстом, комментарии в PR",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 0 blocker / 2 major / 5 minor / 9 nit; all fixed or answered, threads resolved"
+    },
+    "a8687caba4aec4df6": {
+      "task": "исправления ревью PR #6",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 4cbddb3..8117dc3; п.1 (503) потом переделан по H15"
+    },
+    "aabe0e3aaa1696788": {
+      "task": "H15: сохранено — 2xx, сбой применения — дообработка, затем карантин PROCESSING_FAILED",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 7304730; приёмочный S-D05-15 и тест H16 добавила основная сессия"
+    },
+    "a062efeb0f04502f6": {
+      "task": "PR6 A: действия оператора, очередь проблем, отчёт о выполнении, повторная обработка карантина, роли; доказательства H17; .worktrees/operator",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 8a51979..e5f2e28; все назначенные зелёные, S-OP-1 красный из-за моего дефекта теста (исправлен)"
+    },
+    "a897f79f7ddc3d6db": {
+      "task": "PR6 B: модуль reconciliation (сверка, действия по строкам); .worktrees/recon",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 8d2a7b5, f14789d; sD07_4/5/7 green, sD07_6 ждёт retry из PR6 A; V1 +reconciliation_run.seq"
+    },
+    "af503d9ea1471c162": {
+      "task": "ревью PR #7 (действия оператора, отчёт, сверка, smoke в CI) свежим контекстом",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 1 blocker / 4 major / 9 minor / 2 nit"
+    },
+    "a17a3b32f5e89271a": {
+      "task": "исправления ревью PR #7: классификатор сверки, ACKNOWLEDGE/OPEN_DISCREPANCY, захват при повторной обработке, N+1, границы отчёта, роли, тесты аудита",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: b80f77d..06c7505; 79/79"
+    },
+    "aa9e6e40bd5ad645a": {
+      "task": "PR7: маршруты /api/demo/* и готовые демо-сценарии, UserStatus.hint (H21)",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 7a7b5d1..6f34aa4; acceptance 90/90; FaultInjectionIsTestOnlyTest — исключение /api/demo/ сужено основной сессией до точного списка, ждёт руководителя"
+    },
+    "ac4cced5bfb881af2": {
+      "task": "PR7: web UI — 12 экранов, сгенерированный клиент, Vitest, Playwright e2e (H21)",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: fd83a5b..2e00fd4 (+H22 c8ae66c); vitest 16/16, e2e 4/4 локально (D02 через запасной путь без demo API)"
+    },
+    "a34f04716c7a07639": {
+      "task": "ревью PR #8 (web UI, демо-сценарии, H21/H22) свежим контекстом",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 0 blocker / 4 major / 10 minor / 3 nit"
+    },
+    "aa218383239171c24": {
+      "task": "исправления ревью PR #8: версия в диалогах, e2e без зависимости от порядка, демо-состояние, форма после сетевой ошибки, 401, баннер",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 24e6e78..436921c, 13 замечаний; vitest 41/41, e2e 4/4 и по одному; приёмочные 90/90 со второго прогона (первый: sDemo1, sRace4 — разовые падения, разобрать)"
+    },
+    "a600a6e45422e853e": {
+      "task": "PR8: сид 5000+ в обе БД (профиль demo), нагрузочный скрипт на 20 пользователей, docs/performance.md",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 9073c6a..5f0d65d; приёмочные 95/95; 5000: p95 46 мс, 0 ошибок, 0 двойных исполнений; индексы по H25; затем исправления ревью PR #11 → 8e60b7f..1036669: шлюз диспетчера, ограниченный подсчёт, сбой засева в health/баннере; приёмочные 100/100"
+    },
+    "a16824ee8bee9112e": {
+      "task": "PR9 черновик: финальный README по структуре, docs/submission-checklist.md",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 5167f97, 2102ca8, 1d5e34b; README черновик с TODO, чек-лист сдачи"
+    },
+    "a5083fc104209ed7d": {
+      "task": "ревью PR #9 (таймауты тестового стенда, причина разовых падений) свежим контекстом",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 0 blocker / 0 major / 1 minor / 2 nit"
+    },
+    "a2466cd65fa6cb233": {
+      "task": "PR9: русские названия кодов в интерфейсе, подписи «Состояние / Инициатор видит» (H28)",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 3d33311, ce809f4; vitest 44/44"
+    },
+    "a4ba853c02817fee9": {
+      "task": "ревью PR #11 (сид, нагрузка, индексы) свежим контекстом",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 0 blocker / 2 major / 7 minor / 3 nit"
+    },
+    "a322d856a4ac5fca4": {
+      "task": "повторное ревью PR #11 (исправления по H29)",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 0 blocker / 0 major / 4 minor / 5 nit"
+    },
+    "a4dbf7c9a200140a0": {
+      "task": "PR8: ручная задача нагрузки в CI, performance.md по CI, Counters/пейджер (H30.1)",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 12fb09c, ebafe57, 0b89146; vitest 47/47; load.yml не запускался (нужен main)"
+    },
+    "a42c6ff6c5e9a7eba": {
+      "task": "PR8: сверка в фоне 202/409, шлюз для сверки, замечания повторного ревью (H30.2)",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: 9e9fc68..baseline 106; build 273/273; сверка в фоне, advisory lock, FAILED через аудит"
+    },
+    "a9450a1457a039138": {
+      "task": "третье ревью PR #11 (сверка в фоне, load.yml)",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "3",
+      "outcome": "done: 0 blocker / 2 major / 4 minor / 3 nit"
+    },
+    "a70a141c0298781e2": {
+      "task": "PR8: состояние запуска сверки колонкой, последняя успешная сверка + текущая попытка (H31)",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "3",
+      "outcome": "done: f07dad8..f1534bc; build 339/339, приёмочные 108/108, vitest 55/55"
     }
   }
 }
