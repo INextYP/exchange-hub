@@ -311,7 +311,7 @@ live reconciliation right after the start then finds exactly the 9 deliberate it
   that fires as fast as it can.
 * **The emulator is a stand-in** for the external system: its speed (and the reconciliation batch cost) is its own.
 * EXPLAIN ANALYZE timings on this machine are inflated by the timer (section 7); the plans and ratios are the evidence.
-* **Three deliberate discrepancies are artificial.** The 9 `RECON-*` tasks include ACCEPTED tasks with no active result-timeout
+* **Some deliberate discrepancies are artificial.** The 9 `RECON-*` tasks include ACCEPTED tasks with no active result-timeout
   status check. A running system cannot reach that state (after acceptance there is always such a check; the dispatcher would
   repair it), so the seed builds it on purpose to give the reconciliation something to find. It is a fixture, not a scenario.
 * **Seeding is gated.** While a demo seed runs the dispatcher claims nothing (`DispatchGate`), so the first seconds after a start
