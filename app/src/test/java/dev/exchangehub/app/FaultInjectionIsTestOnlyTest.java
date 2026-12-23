@@ -175,6 +175,7 @@ class FaultInjectionIsTestOnlyTest {
                 "--exchange-hub.emulator.base-url=http://127.0.0.1:9",
                 // H24: even with the flag on, the prod run must have no demo routes — the profile is a layer of its own
                 "--exchange-hub.demo.enabled=true",
+                "--exchange-hub.demo.seed-tasks=0", // PR8: the demo profile seeds 5000 tasks by default; this test needs none
                 "--spring.profiles.active=" + profile);
     }
 }

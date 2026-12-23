@@ -31,7 +31,8 @@ class StartupProfilesTest {
                 "--exchange-hub.inbound.hmac-secret=" + secret,
                 "--exchange-hub.emulator.client-token=" + secret + "-client",
                 "--exchange-hub.emulator.admin-token=" + secret + "-admin",
-                "--exchange-hub.dispatch.scheduler-enabled=false"));
+                "--exchange-hub.dispatch.scheduler-enabled=false",
+                "--exchange-hub.demo.seed-tasks=0")); // PR8: the demo profile seeds 5000 tasks by default; these startup checks do not need them
         args.addAll(java.util.List.of(extra));
         if (profile != null) {
             args.add("--spring.profiles.active=" + profile);
