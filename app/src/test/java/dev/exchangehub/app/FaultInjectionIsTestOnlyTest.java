@@ -93,7 +93,10 @@ class FaultInjectionIsTestOnlyTest {
                     }
                 }
                 assertThat(routes).as("the scan must see the routes, or it proves nothing").contains("/api/inbound/results");
-                assertThat(routes).as(run.getValue()).noneMatch(r -> FAULT_WORD.matcher(r).find() || r.toLowerCase().contains("/test"));
+                // H21: /api/demo/* is the operator's proxy to the EMULATOR's fault switches (contract, DEMO_ENABLED, audited); it cannot
+                // reach the app's own crash points. Every other route must stay free of fault/inject words.
+                assertThat(routes).as(run.getValue()).filteredOn(r -> !r.startsWith("/api/demo/"))
+                        .noneMatch(r -> FAULT_WORD.matcher(r).find() || r.toLowerCase().contains("/test"));
             }
         }
     }
