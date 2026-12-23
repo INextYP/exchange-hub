@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.exchangehub.app.dispatch.DispatchFaultInjector;
 import dev.exchangehub.app.inbound.InboundFaultInjector;
+import dev.exchangehub.app.support.Api;
 import dev.exchangehub.app.support.TestDatabases;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -101,8 +102,56 @@ class FaultInjectionIsTestOnlyTest {
                 assertThat(routes).as("the proxy routes must exist where the scan looks").containsAll(emulatorFaultProxies);
                 assertThat(routes).as(run.getValue()).filteredOn(r -> !emulatorFaultProxies.contains(r))
                         .noneMatch(r -> FAULT_WORD.matcher(r).find() || r.toLowerCase().contains("/test"));
+                proveTheExemption(run.getValue(), "http://localhost:" + ctx.getEnvironment().getProperty("local.server.port"));
             }
         }
+    }
+
+    /**
+     * H23: the exemption above is proven, not just allowed. Without the demo profile the three proxy routes answer 404 even to the
+     * operator; with it only the operator gets past security (initiator and supervisor 403, anonymous 401). The emulator is
+     * deliberately unreachable here, so the operator's request ends in the honest 503 EMULATOR_UNAVAILABLE — it passed the role
+     * and demo gates and changed nothing anywhere.
+     */
+    private static void proveTheExemption(String profile, String base) {
+        List<Call> calls = List.of(new Call("GET", "/api/demo/faults"), new Call("PUT", "/api/demo/faults"),
+                new Call("POST", "/api/demo/faults/reset"), new Call("POST", "/api/demo/inject-garbage"));
+        Map<String, Api> users = new java.util.LinkedHashMap<>();
+        for (String u : List.of("operator1", "initiator1", "supervisor1")) {
+            Api api = new Api(base);
+            assertThat(api.login(u, "demo-" + u).status()).as("login " + u).isEqualTo(200);
+            api.get("/api/auth/csrf"); // the token rotates on login
+            users.put(u, api);
+        }
+        Api anonymous = new Api(base);
+        anonymous.get("/api/auth/csrf");
+        for (Call c : calls) {
+            String what = profile + " " + c.method() + " " + c.path();
+            Api.Res op = send(users.get("operator1"), c);
+            if ("demo".equals(profile)) {
+                assertThat(op.status()).as(what + " operator passes role and demo gates").isEqualTo(503);
+                assertThat(op.at("/code").asString()).as(what).isEqualTo("EMULATOR_UNAVAILABLE");
+                assertThat(send(users.get("initiator1"), c).status()).as(what + " initiator").isEqualTo(403);
+                assertThat(send(users.get("supervisor1"), c).status()).as(what + " supervisor").isEqualTo(403);
+                assertThat(send(anonymous, c).status()).as(what + " anonymous").isEqualTo(401);
+            } else {
+                assertThat(op.status()).as(what + " operator, demo off").isEqualTo(404);
+                assertThat(op.at("/code").asString()).as(what).isEqualTo("DEMO_DISABLED");
+                for (String u : List.of("initiator1", "supervisor1")) {
+                    assertThat(send(users.get(u), c).status()).as(what + " " + u + ", demo off").isIn(403, 404);
+                }
+            }
+        }
+    }
+
+    private record Call(String method, String path) { }
+
+    private static Api.Res send(Api api, Call c) {
+        return switch (c.method()) {
+            case "GET" -> api.get(c.path());
+            case "PUT" -> api.put(c.path(), Map.of());
+            default -> api.post(c.path(), Map.of());
+        };
     }
 
     private static ConfigurableApplicationContext start(String db, String profile, String secret) {
@@ -115,6 +164,10 @@ class FaultInjectionIsTestOnlyTest {
                 "--exchange-hub.emulator.admin-token=" + secret + "-admin",
                 "--exchange-hub.dispatch.scheduler-enabled=false",
                 "--exchange-hub.inbound.scheduler-enabled=false",
+                // H23: users to prove the demo-route exemption with (users only — this does not enable the demo API) and an
+                // emulator nobody listens on, so no request can change a real emulator's state
+                "--exchange-hub.identity.seed-demo-users=true",
+                "--exchange-hub.emulator.base-url=http://127.0.0.1:9",
                 "--spring.profiles.active=" + profile);
     }
 }
