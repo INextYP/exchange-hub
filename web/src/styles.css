@@ -74,3 +74,4 @@ button.link { border: 0; background: none; color: var(--primary); padding: 0; te
 .demo-hint { margin-top: 16px; font-size: 13px; }
 .scenario-result { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 4px; }
 .chip-demo { background: #dcd2f5; }
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; display: contents; }
