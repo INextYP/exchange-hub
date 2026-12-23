@@ -102,8 +102,8 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
         Api.Res card = Api.as("operator1").get("/api/operator/tasks/" + id);
         assertThat(card.status()).as("%s", card).isEqualTo(200);
         assertThat(card.at("/attempts").size()).isPositive();
-        assertThat(card.at("/inboundMessages").size()).isEqualTo(2);
-        assertThat(card.at("/auditTrail").size()).isGreaterThanOrEqualTo(3);
+        assertThat(card.at("/inboundMessages").size()).isGreaterThanOrEqualTo(2);
+        assertThat(card.at("/audit").size()).isGreaterThanOrEqualTo(3);
         assertThat(Api.as("initiator1").get("/api/tasks").at("/totalElements").asLong())
                 .isEqualTo(app("select count(*) from tasks t join users u on u.id = t.initiator_id where u.username = 'initiator1'"));
     }

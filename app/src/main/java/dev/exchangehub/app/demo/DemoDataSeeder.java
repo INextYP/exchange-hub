@@ -1,0 +1,135 @@
+package dev.exchangehub.app.demo;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Demo fixture loader (spec §11, PR8): in the {@code demo} profile, when the tasks table is empty, seeds
+ * {@code exchange-hub.demo.seed-tasks} tasks into both databases — the emulator first (through its admin API, keys are
+ * deterministic so a repeat is harmless), then the app's own tables in one transaction.
+ *
+ * <p>This is a fixture loader, not a business flow: it writes rows with plain batched SQL in the app's tables (tasks,
+ * outbox, attempts, inbound and processed messages, audit) and deliberately bypasses the state machine, which would be
+ * orders of magnitude slower and would stamp the seed with the present time. It lives in the demo module, is never
+ * loaded outside the demo profile, and does nothing when any task exists. The content is made by {@link SeedPlanner}.
+ */
+@Component
+@Profile("demo")
+@Order(Ordered.LOWEST_PRECEDENCE) // after the demo users (identity's seeder is Order(0))
+class DemoDataSeeder implements ApplicationRunner {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DemoDataSeeder.class);
+    private static final int BATCH = 2000;
+    private static final Set<String> JSON_COLUMNS = Set.of("headers", "details");
+    private static final List<String> TABLE_ORDER = List.of("tasks", "dispatch_outbox", "dispatch_attempt", "inbound_message", "processed_message");
+
+    private final DemoProperties props;
+    private final JdbcTemplate jdbc;
+    private final EmulatorAdmin emulator;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+    private final String hmacSecret;
+
+    DemoDataSeeder(DemoProperties props, JdbcTemplate jdbc, EmulatorAdmin emulator, Clock clock, PlatformTransactionManager tm,
+                   @Value("${exchange-hub.inbound.hmac-secret:}") String hmacSecret) {
+        this.props = props;
+        this.jdbc = jdbc;
+        this.emulator = emulator;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(tm);
+        this.hmacSecret = hmacSecret;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        int n = props.seedTasks();
+        if (n <= 0) {
+            return;
+        }
+        Long existing = jdbc.queryForObject("select count(*) from tasks", Long.class);
+        if (existing != null && existing > 0) {
+            LOG.info("Demo seed skipped: the database already has {} tasks", existing);
+            return;
+        }
+        List<SeedPlanner.User> initiators = jdbc.query("select id, username from users where role = 'INITIATOR' order by username",
+                (rs, i) -> new SeedPlanner.User(rs.getObject("id", UUID.class), rs.getString("username")));
+        if (initiators.isEmpty()) {
+            LOG.warn("Demo seed skipped: no initiators in the database (exchange-hub.identity.seed-demo-users is off)");
+            return;
+        }
+        long started = System.nanoTime();
+        try {
+            SeedPlanner.Plan plan = SeedPlanner.plan(n, clock.instant(), initiators, hmacSecret);
+            List<Map<String, Object>> ops = plan.emulatorOperations;
+            for (int from = 0; from < ops.size(); from += 10_000) {
+                emulator.seed(ops.subList(from, Math.min(ops.size(), from + 10_000)));
+            }
+            long rows = tx.execute(s -> write(plan));
+            LOG.info("Demo seed: {} tasks, {} rows in the app database, {} operations in the emulator, {} ms", plan.tasks, rows, ops.size(),
+                    (System.nanoTime() - started) / 1_000_000);
+        } catch (RuntimeException e) {
+            // the app stays usable and the next start tries again (the tasks table is still empty)
+            LOG.error("Demo seed failed, nothing was written to the app database: {}", e.toString());
+        }
+    }
+
+    private long write(SeedPlanner.Plan plan) {
+        long rows = 0;
+        for (String table : TABLE_ORDER) {
+            List<Map<String, Object>> list = plan.rows.get(table);
+            if (list != null) {
+                rows += insert(table, list);
+            }
+        }
+        rows += insert("audit_log", plan.auditRows);
+        return rows;
+    }
+
+    private long insert(String table, List<Map<String, Object>> rows) {
+        if (rows.isEmpty()) {
+            return 0;
+        }
+        List<String> cols = new ArrayList<>(rows.get(0).keySet());
+        StringBuilder sql = new StringBuilder("insert into ").append(table).append(" (").append(String.join(", ", cols)).append(") values (");
+        for (int i = 0; i < cols.size(); i++) {
+            sql.append(i == 0 ? "" : ", ").append(JSON_COLUMNS.contains(cols.get(i)) ? "cast(? as jsonb)" : "?");
+        }
+        sql.append(')');
+        List<Object[]> batch = new ArrayList<>(BATCH);
+        for (Map<String, Object> row : rows) {
+            Object[] args = new Object[cols.size()];
+            for (int i = 0; i < args.length; i++) {
+                Object v = row.get(cols.get(i));
+                args[i] = v instanceof Instant t ? OffsetDateTime.ofInstant(t, ZoneOffset.UTC) : v;
+            }
+            batch.add(args);
+            if (batch.size() == BATCH) {
+                jdbc.batchUpdate(sql.toString(), batch);
+                batch.clear();
+            }
+        }
+        if (!batch.isEmpty()) {
+            jdbc.batchUpdate(sql.toString(), batch);
+        }
+        return rows.size();
+    }
+}
