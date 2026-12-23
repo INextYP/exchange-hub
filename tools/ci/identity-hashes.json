@@ -1,9 +1,46 @@
 {
-  "note": "SHA-256 of the lower-cased machine name and user name (and its parts of 5+ letters) of the development machine: CI finds them without the names being written into the repository (H33).",
+  "note": "SHA-256 of the lower-cased machine name and user name (and its parts of 5+ letters) of the development machine: CI finds them without the names being written into the repository (H33). words: private words found anywhere and in any case — length, first two letters, SHA-256 (H34; tools/ci/hash-private-words.mjs).",
   "sha256": [
     "0f8d6f495e91a3b7407bb25478f714f76889a1fdc951452e6c047702054232da",
     "da6dfa42dd447bf33952967c571d665d2a2b529683ba0a517d73ac09e5f01ca4",
     "12775348cef809eb1b7bcb64f04f06867211ef3ea6b48a46e3a6a9e3a9d1b5cd",
     "90a651597090306319fc77e60aeda87160a2dafe5f3a21340d84e5ffc2756a80"
+  ],
+  "words": [
+    {
+      "len": 6,
+      "head": "ko",
+      "sha256": "1b61df974cace095a24780741778cf12f8b3c4eb66ab0e9106ffba2a83fee995"
+    },
+    {
+      "len": 8,
+      "head": "al",
+      "sha256": "12775348cef809eb1b7bcb64f04f06867211ef3ea6b48a46e3a6a9e3a9d1b5cd"
+    },
+    {
+      "len": 7,
+      "head": "le",
+      "sha256": "f2c37e791cf4136bfe1b01360063494ab8c9e0e7d1ea68ce13702044c087927a"
+    },
+    {
+      "len": 10,
+      "head": "kr",
+      "sha256": "90a651597090306319fc77e60aeda87160a2dafe5f3a21340d84e5ffc2756a80"
+    },
+    {
+      "len": 10,
+      "head": "кр",
+      "sha256": "8737a8cd2b56369ddb4cd561d4594df040a6833716a07144b23b3630db16bb15"
+    },
+    {
+      "len": 8,
+      "head": "al",
+      "sha256": "c12c8673368a8f82c283511fb491c454ba2bf319e01aa0efbec5094796c66839"
+    },
+    {
+      "len": 9,
+      "head": "ki",
+      "sha256": "b1fd06a3d3e8f0bfa4da5918196e0c4dea1778400e07af981f40ddce96f9694a"
+    }
   ]
 }

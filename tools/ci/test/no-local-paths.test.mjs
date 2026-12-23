@@ -39,3 +39,14 @@ test('hashed names are found in words and in parts of dotted names, without the 
   assert.equal(scanText('author jane.doe', [], hashes).length, 1);
   assert.deepEqual(scanText('a workstation and a door', [], hashes), []);
 });
+
+test('H34: private words are found anywhere and in any case, from hashes only', async () => {
+  const { privateWordEntry, findPrivateWords } = await import('../no-local-paths.mjs');
+  const words = ['johndoe', 'ohndoe', 'джондоу', 'johndo~1'].map(privateWordEntry);
+  assert.equal(JSON.stringify(words).includes('johndoe'), false); // only length, head and hash are kept
+  for (const s of ['user JohnDoe here', 'xjohndoey', 'C:\\Users\\j\r\n   ohndoe.smith', 'Джондоу', 'JOHNDO~1.DOE']) {
+    assert.equal(findPrivateWords(s, words).length, 1, s);
+    assert.equal(scanText(s, [], new Set(), words).some((h) => h.pattern === 'private word'), true, s);
+  }
+  assert.deepEqual(findPrivateWords('john doe, jo hndoe, ordinary text', words), []);
+});
