@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
  * Component {@code demoSeed} of {@code /actuator/health} (demo profile only): DOWN while the demo data is being seeded, UP when
  * the seed finished or was skipped, so that a compose healthcheck or {@code docker compose up --wait} means "the data is there"
  * (review PR8 #5030728456). A seed that failed reports {@code DEGRADED}, which is HTTP 200 like the external-system component:
- * the application is usable, but its demo data is incomplete. The reason and the way out are in the details and in the integration
+ * the application is usable, but its demo data is incomplete. The reason and the way out are in the details (hidden from anonymous callers: show-details is never, H11) and in the integration
  * status banner of the UI. It is not DOWN on purpose: a DOWN app would fail {@code docker compose up --wait} and nobody would see the UI
  * that explains the failure.
  */

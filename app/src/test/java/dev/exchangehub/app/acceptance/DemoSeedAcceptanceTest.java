@@ -197,8 +197,7 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
         Api.Res h = Api.anonymous().get("/actuator/health");
         assertThat(h.status()).as("the stack still comes up: %s", h).isEqualTo(200);
         assertThat(h.at("/components/demoSeed/status").asString()).isEqualTo("DEGRADED");
-        assertThat(h.at("/components/demoSeed/details/reason").asString()).contains("nothing was written");
-        assertThat(h.at("/components/demoSeed/details/recovery").asString()).isNotBlank();
+        // details are hidden from anonymous callers by design (show-details: never, H11): the reason is in the banner for staff
 
         Api.Res s = Api.as("supervisor1").get("/api/operator/integration-status");
         assertThat(s.status()).as("%s", s).isEqualTo(200);
