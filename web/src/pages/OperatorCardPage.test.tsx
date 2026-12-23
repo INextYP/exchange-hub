@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/endpoints", () => ({
   api: {
+    me: vi.fn(),
     getDetails: vi.fn(),
     closeManually: vi.fn(),
     retryTask: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock("../api/endpoints", () => ({
 
 import { api } from "../api/endpoints";
 import { ApiError } from "../api/client";
+import { AuthProvider } from "../auth";
 import { makeQueryClient } from "../queryClient";
 import { InboundRow, OperatorCardPage } from "./OperatorCardPage";
 
@@ -53,9 +55,12 @@ function setup() {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/operator/tasks/${TASK_ID}`]}>
-        <Routes>
-          <Route path="/operator/tasks/:taskId" element={<OperatorCardPage />} />
-        </Routes>
+        <AuthProvider>
+          <Routes>
+            <Route path="/operator/tasks/:taskId" element={<OperatorCardPage />} />
+            <Route path="/reconciliation" element={<p>RECON</p>} />
+          </Routes>
+        </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -65,6 +70,8 @@ function setup() {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.demoExecutions).mockRejectedValue(new ApiError(404, {}));
+  vi.mocked(api.me).mockResolvedValue({ username: "operator1", role: "OPERATOR" } as never);
+  vi.mocked(api.demoScenarios).mockResolvedValue([] as never);
 });
 
 describe("operator card: optimistic lock uses the version seen when the dialog opened", () => {
@@ -108,5 +115,51 @@ describe("inbound messages: why not applied", () => {
   it("shows no note line for an applied message without a note", () => {
     render(<InboundRow m={{ ...base, decision: "APPLIED" } as never} />);
     expect(screen.queryByTestId("decision-note")).toBeNull();
+  });
+});
+
+describe("operator card: demo block (H21)", () => {
+  const missing = { demoScenario: "MISSING_EXTERNALLY" };
+  it("shows the execution counter and an active «Забыть» button for an accepted MISSING_EXTERNALLY task", async () => {
+    vi.mocked(api.getDetails).mockResolvedValue(details(3, {}, missing) as never);
+    vi.mocked(api.demoExecutions).mockResolvedValue({ operationKey: "k", executionCount: 1, submissions: 2 } as never);
+    vi.mocked(api.forgetDemoOperation).mockResolvedValue(undefined as never);
+    const { user } = setup();
+    expect(await screen.findByTestId("execution-counter")).toHaveTextContent("исполнений 1");
+    const btn = screen.getByRole("button", { name: "Забыть во внешней системе" });
+    expect(btn).toBeEnabled();
+    await user.click(btn);
+    await waitFor(() => expect(api.forgetDemoOperation).toHaveBeenCalledWith(TASK_ID));
+    expect(await screen.findByRole("link", { name: "запустите сверку" })).toBeInTheDocument();
+  });
+
+  it("keeps «Забыть» disabled while the task is not yet accepted", async () => {
+    vi.mocked(api.getDetails).mockResolvedValue(details(1, { allowedActions: [] }, { ...missing, state: "PENDING_DISPATCH" }) as never);
+    setup();
+    const btn = await screen.findByRole("button", { name: "Забыть во внешней системе" });
+    expect(btn).toBeDisabled();
+  });
+
+  it("shows 404 from forget as «Внешняя система ещё не знает это задание»", async () => {
+    vi.mocked(api.getDetails).mockResolvedValue(details(3, {}, missing) as never);
+    vi.mocked(api.forgetDemoOperation).mockRejectedValue(new ApiError(404, { detail: "The emulator does not know this operation" }));
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Забыть во внешней системе" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Внешняя система ещё не знает это задание");
+  });
+
+  it("has no demo block for an ordinary task, nor «Забыть» for another scenario", async () => {
+    vi.mocked(api.getDetails).mockResolvedValue(details(3) as never);
+    setup();
+    await screen.findByText(/REF-001/);
+    expect(screen.queryByTestId("demo-block")).toBeNull();
+  });
+
+  it("has the counter but no «Забыть» for a LOST_RESPONSE task", async () => {
+    vi.mocked(api.getDetails).mockResolvedValue(details(3, {}, { demoScenario: "LOST_RESPONSE" }) as never);
+    vi.mocked(api.demoExecutions).mockResolvedValue({ operationKey: "k", executionCount: 1, submissions: 2 } as never);
+    setup();
+    expect(await screen.findByTestId("execution-counter")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Забыть во внешней системе" })).toBeNull();
   });
 });
