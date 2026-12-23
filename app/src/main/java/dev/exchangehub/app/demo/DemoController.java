@@ -135,8 +135,8 @@ class DemoController {
         UUID taskId = null;
         if (s.createsTask()) {
             String reference = "DEMO-" + s.id().substring(0, 4) + "-" + ids.next().toString().substring(0, 6).toUpperCase();
-            taskId = tasks.createOnBehalf(DemoScenarios.DEMO_INITIATOR, DemoScenarios.taskType(), reference,
-                    DemoScenarios.taskAmount(), "Демо-сценарий " + s.id()).id();
+            taskId = tasks.createOnBehalf(DemoScenarios.DEMO_INITIATOR, CurrentUser.of(auth).username(), s.id(),
+                    DemoScenarios.taskType(), reference, DemoScenarios.taskAmount(), "Демо-сценарий " + s.id()).id();
         } else {
             emulator.injectGarbage();
         }

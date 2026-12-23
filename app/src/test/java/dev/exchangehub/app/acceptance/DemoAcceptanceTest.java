@@ -219,4 +219,39 @@ class DemoAcceptanceTest extends AcceptanceTest {
             system.restartEmulator();
         }
     }
+
+    @Test
+    void sDemo11_aScenarioTaskIsMarkedAndItsCreationIsAuditedUnderTheOperatorNotTheInitiator() {
+        // H22: the journal must not claim that initiator1 created a task the operator's button created
+        UUID normal = createTask("CONTRACT-001");
+        Api op = Api.as("operator1");
+        UUID id = taskOf(run(op, "LOST_RESPONSE"));
+
+        assertThat(initiatorView(id).at("/demoScenario").asString()).isEqualTo("LOST_RESPONSE");
+        assertThat(initiatorView(id).at("/initiator").asString()).isEqualTo("initiator1");
+        assertThat(op.get("/api/operator/tasks/" + id).at("/task/demoScenario").asString()).isEqualTo("LOST_RESPONSE");
+        JsonNode registry = op.get("/api/tasks?size=50").json();
+        assertThat(list(registry.at("/items"))).filteredOn(t -> t.get("id").asString().equals(id.toString()))
+                .singleElement().satisfies(t -> assertThat(t.get("demoScenario").asString()).isEqualTo("LOST_RESPONSE"));
+        assertThat(list(Api.as("initiator1").get("/api/tasks?size=50").at("/items"))).filteredOn(t -> t.get("id").asString().equals(id.toString()))
+                .singleElement().satisfies(t -> assertThat(t.get("demoScenario").asString()).isEqualTo("LOST_RESPONSE"));
+
+        Api supervisor = Api.as("supervisor1");
+        JsonNode created = list(supervisor.get("/api/audit?size=100&taskId=" + id).at("/items")).stream()
+                .filter(e -> e.get("action").asString().equals("CREATED")).findFirst().orElseThrow();
+        assertThat(created.get("actor").asString()).isEqualTo("operator1");
+        assertThat(created.at("/details/scenarioId").asString()).isEqualTo("LOST_RESPONSE");
+        JsonNode ran = list(supervisor.get("/api/audit?size=100&actor=operator1").at("/items")).stream()
+                .filter(e -> e.get("action").asString().equals("DEMO_SCENARIO_RUN")).findFirst().orElseThrow();
+        assertThat(ran.get("actor").asString()).isEqualTo("operator1");
+        assertThat(ran.at("/details/scenarioId").asString()).isEqualTo("LOST_RESPONSE");
+        assertThat(list(supervisor.get("/api/audit?size=100&actor=initiator1").at("/items")))
+                .noneMatch(e -> id.toString().equals(e.path("taskId").asString(null)) && e.get("action").asString().equals("CREATED"));
+
+        // a task the initiator creates is not marked and is audited under the initiator
+        assertThat(initiatorView(normal).at("/demoScenario").isNull()).isTrue();
+        JsonNode own = list(supervisor.get("/api/audit?size=100&taskId=" + normal).at("/items")).stream()
+                .filter(e -> e.get("action").asString().equals("CREATED")).findFirst().orElseThrow();
+        assertThat(own.get("actor").asString()).isEqualTo("initiator1");
+    }
 }

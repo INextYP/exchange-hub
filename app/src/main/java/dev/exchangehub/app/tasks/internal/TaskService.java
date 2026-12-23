@@ -95,15 +95,19 @@ public class TaskService {
     }
 
     /**
-     * A new task for a named initiator with a fresh idempotency key, created like the initiator's own request (T1, same
-     * validation, same audit and outbox). Used by the demo scenarios (H21); the caller is responsible for who may ask.
+     * A task owned by the named initiator but created by someone else (the demo scenario button, H22): fresh idempotency
+     * key, same validation, audit and outbox as the initiator's own request; the creation audit entry names {@code actor}
+     * and the scenario. The caller is responsible for who may ask.
      */
     @Transactional
-    public Task createOnBehalf(String initiatorUsername, String operationType, String reference, String amount, String comment) {
-        var row = jdbc.sql("select id, display_name from users where username = :u").param("u", initiatorUsername)
-                .query((rs, n) -> new CurrentUser(rs.getObject("id", UUID.class), initiatorUsername, rs.getString("display_name"), Role.INITIATOR))
-                .optional().orElseThrow(() -> ApiException.notFound("User " + initiatorUsername + " does not exist"));
-        return create(row, ids.next(), new TaskDtos.TaskInput(operationType, reference, amount, comment)).task();
+    public Task createOnBehalf(String ownerUsername, String actor, String demoScenario, String operationType, String reference,
+                               String amount, String comment) {
+        var owner = jdbc.sql("select id from users where username = :u").param("u", ownerUsername)
+                .query((rs, n) -> rs.getObject("id", UUID.class))
+                .optional().orElseThrow(() -> ApiException.notFound("User " + ownerUsername + " does not exist"));
+        TaskContent content = TaskContent.of(new TaskDtos.TaskInput(operationType, reference, amount, comment));
+        return machine.create(new NewTask(ids.next(), owner, ownerUsername, ids.next(), content.hash(), content.type(),
+                content.reference(), content.amount(), content.comment(), actor, demoScenario)).orElseThrow();
     }
 
     /** An initiator's foreign task looks nonexistent (404, spec §2). */

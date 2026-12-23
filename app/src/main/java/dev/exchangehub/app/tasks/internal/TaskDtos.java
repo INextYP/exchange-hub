@@ -18,7 +18,7 @@ final class TaskDtos {
                     String state, UserStatusView userStatus, boolean attentionRequired, boolean discrepancy,
                     boolean rejectionAcknowledgedByInitiator, boolean rejectionAcknowledgedByOperator,
                     String resultCode, String resultMessage, Instant completedAt, Instant createdAt, Instant updatedAt,
-                    long version, List<TimelineItem> timeline) { }
+                    long version, String demoScenario, List<TimelineItem> timeline) { }
 
     record SimilarTaskHint(UUID taskId, Instant createdAt, long minutesAgo) { }
 

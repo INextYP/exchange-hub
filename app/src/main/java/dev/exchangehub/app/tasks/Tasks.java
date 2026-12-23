@@ -22,11 +22,12 @@ public class Tasks {
     }
 
     /**
-     * Creates a task on behalf of the named initiator with a fresh idempotency key (demo scenarios, H21). Same rules as a
-     * request from the initiator: validation, audit and the outbox entry in one transaction.
+     * Creates a task owned by {@code ownerUsername} on behalf of {@code actor} with a fresh idempotency key (demo scenarios,
+     * H22): the owner sees it as theirs, the creation audit entry names the actor and {@code demoScenario}.
      */
-    public Task createOnBehalf(String initiatorUsername, OperationType type, String reference, String amount, String comment) {
-        return service.createOnBehalf(initiatorUsername, type.name(), reference, amount, comment);
+    public Task createOnBehalf(String ownerUsername, String actor, String demoScenario, OperationType type, String reference,
+                               String amount, String comment) {
+        return service.createOnBehalf(ownerUsername, actor, demoScenario, type.name(), reference, amount, comment);
     }
 
     /** The plain-language status of a task, the same one the initiator sees (spec §4.1). */
