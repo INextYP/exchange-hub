@@ -57,30 +57,39 @@ function record(label, ms, status, startedAt) {
   if ((status === 0 || status >= 400) && !EXPECTED.get(label)?.has(status)) s.errors++;
 }
 
-// H30: a reconciliation is a background run. The start answers 202 at once (its latency is the endpoint "POST /api/reconciliation/runs");
-// the operator then waits for the run to finish, and that wait is measured separately as "reconciliation: time to finish".
-const RECON_FINISH_LABEL = 'reconciliation: time to finish (start to FINISHED)';
-const reconciliationRuns = { started: 0, finished: 0, failed: 0, refusedBecauseRunning: 0, timedOut: 0 };
-async function reconcile(s, measured = true) {
+// H30/H31: a reconciliation is a background run. The start answers 202 at once (its latency is the endpoint "POST /api/reconciliation/runs");
+// the operator then waits for the run, and that wait is measured separately as "reconciliation: time to complete". The time is the server's
+// own (finishedAt - startedAt of the run), so the poll step does not round it; the poll only decides when the virtual operator moves on.
+const RECON_FINISH_LABEL = 'reconciliation: time to complete (server startedAt to finishedAt)';
+const RECON_POLL_STEP_MS = 250;
+const RECON_GRACE_MS = 5000; // after the end of the measured window a run may still be waited for this long
+const reconciliationRuns = { started: 0, completed: 0, failed: 0, refusedBecauseRunning: 0, notDoneInTime: 0 };
+async function reconcile(s, measured = true, stopAt = Infinity) {
   const t0 = performance.now();
   const startedAt = Date.now();
   const r = await s.post(measured ? 'POST /api/reconciliation/runs' : null, '/api/reconciliation/runs');
   if (r.status === 409) { reconciliationRuns.refusedBecauseRunning++; return r; }
   if (r.status !== 202) return r;
   reconciliationRuns.started++;
-  const deadline = Date.now() + 10 * 60_000;
+  const id = r.json?.id;
+  const deadline = Math.min(Date.now() + 10 * 60_000, stopAt + RECON_GRACE_MS); // never holds the virtual user past the window
   while (Date.now() < deadline) {
-    await sleep(1000);
+    await sleep(RECON_POLL_STEP_MS);
     const latest = await s.get(null, '/api/reconciliation/runs/latest'); // polling of the screen, not measured
-    const status = latest.json?.status;
-    if (latest.status === 200 && status && status !== 'RUNNING') {
-      if (status === 'FINISHED') reconciliationRuns.finished++; else reconciliationRuns.failed++;
-      if (measured) record(RECON_FINISH_LABEL, performance.now() - t0, status === 'FINISHED' ? 200 : 500, startedAt);
+    const done = latest.json?.lastCompleted;
+    const attempt = latest.json?.currentAttempt;
+    if (latest.status === 200 && done?.id === id) {
+      reconciliationRuns.completed++;
+      if (measured) record(RECON_FINISH_LABEL, Date.parse(done.finishedAt) - Date.parse(done.startedAt), 200, startedAt);
+      return r;
+    }
+    if (latest.status === 200 && attempt?.id === id && attempt.status === 'FAILED') {
+      reconciliationRuns.failed++;
+      if (measured) record(RECON_FINISH_LABEL, Date.parse(attempt.finishedAt) - Date.parse(attempt.startedAt), 500, startedAt);
       return r;
     }
   }
-  reconciliationRuns.timedOut++;
-  if (measured) record(RECON_FINISH_LABEL, performance.now() - t0, 0, startedAt);
+  reconciliationRuns.notDoneInTime++; // not an error of the service: the window ended first (the run goes on in the background)
   return r;
 }
 
@@ -189,7 +198,7 @@ async function operator(s, stopAt) {
         return r;
       }],
       [15, () => s.get('GET /api/operator/quarantine', `/api/operator/quarantine?resolved=${Math.random() < 0.3}&size=20`)],
-      [1, () => reconcile(s)],
+      [1, () => reconcile(s, true, stopAt)],
       [3, () => s.get('GET /api/reconciliation/runs/latest', '/api/reconciliation/runs/latest')],
     ];
     while (Date.now() < stopAt) {
@@ -249,7 +258,7 @@ async function main() {
   for (let i = 0; i < CFG.operators; i++) plan.push(['operator1', operator]);
   for (let i = 0; i < CFG.supervisors; i++) plan.push(['supervisor1', supervisor]);
   for (const [user, fn] of plan) sessions.push([await Session.login(user), fn]);
-  // "latest reconciliation" answers 404 until a run exists; one unmeasured run before the start, like an operator's first action of the day
+  // one unmeasured run before the start, like an operator's first action of the day
   await reconcile(sessions.find(([s]) => s.user === 'operator1')[0], false);
 
   const started = Date.now();
