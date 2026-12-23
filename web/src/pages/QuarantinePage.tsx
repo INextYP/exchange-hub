@@ -4,7 +4,8 @@ import { api } from "../api/endpoints";
 import type { QuarantineItem } from "../api/types";
 import { ActionDialog } from "../components/ActionDialog";
 import { Pagination } from "../components/Pagination";
-import { QUARANTINE_REASONS, fmtDate } from "../lib/format";
+import { Coded } from "../components/Coded";
+import { DECISION_LABELS, QUARANTINE_REASONS, fmtDate, labelOf } from "../lib/format";
 import { POLL_MS } from "../lib/polling";
 
 type Dlg = { kind: "resolve" | "reprocess"; item: QuarantineItem };
@@ -46,7 +47,7 @@ export function QuarantinePage() {
         <div className="card" key={i.id} data-testid="quarantine-item">
           <div className="inbound-head">
             <span>{fmtDate(i.receivedAt)}</span>
-            <span className="chip chip-warn">{QUARANTINE_REASONS[i.reason] ?? i.reason}</span>
+            <span className="chip chip-warn"><Coded dict={QUARANTINE_REASONS} code={i.reason} /></span>
             <code>{i.id}</code>
           </div>
           {i.detail && <p>{i.detail}</p>}
@@ -93,7 +94,7 @@ export function QuarantinePage() {
           confirmLabel="Обработать"
           onConfirm={async (c) => {
             const r = await api.reprocessQuarantine(dlg.item.id, c);
-            setNote(`Результат повторной обработки: ${r.status}`);
+            setNote(`Результат повторной обработки: ${labelOf(DECISION_LABELS, r.status)}`);
             refresh();
           }}
           onClose={() => setDlg(null)}

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -161,5 +161,50 @@ describe("operator card: demo block (H21)", () => {
     setup();
     expect(await screen.findByTestId("execution-counter")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Забыть во внешней системе" })).toBeNull();
+  });
+});
+
+describe("operator card: labelled badges and Russian names for codes", () => {
+  const userStatus = { code: "ACCEPTED_BY_EXTERNAL", label: "Принято внешней системой", tone: "info", hint: "ждём результат" };
+
+  it("labels the technical state and the initiator-facing badge", async () => {
+    vi.mocked(api.getDetails).mockResolvedValue(details(1, {}, { userStatus }) as never);
+    setup();
+    const state = await screen.findByTestId("state-pair");
+    expect(state).toHaveTextContent("Состояние:");
+    expect(state).toHaveTextContent("Принято внешней системой");
+    expect(state).toHaveTextContent("ACCEPTED");
+    const sees = screen.getByTestId("initiator-sees");
+    expect(sees).toHaveTextContent("Инициатор видит:");
+    expect(within(sees).getByTestId("status-badge")).toHaveAttribute("data-tone", "info");
+  });
+
+  it("shows the Russian name for IN_FLIGHT and keeps the code small", async () => {
+    const attempts = [
+      { attemptId: "a1", kind: "SUBMIT", trigger: "AUTO", startedAt: "2026-01-01T00:00:00Z", outcome: "IN_FLIGHT" },
+    ];
+    vi.mocked(api.getDetails).mockResolvedValue(details(1, { attempts }, { userStatus }) as never);
+    setup();
+    const cell = await screen.findByTestId("attempt-outcome");
+    expect(cell).toHaveTextContent("в процессе — ответ ещё не получен");
+    const small = within(cell).getByTestId("code-small");
+    expect(small).toHaveTextContent("IN_FLIGHT");
+    const row = screen.getByTestId("attempt-row");
+    expect(row).toHaveTextContent("Отправка");
+    expect(row).toHaveTextContent("автоматически");
+  });
+
+  it("translates known audit actions and falls back to the code for unknown ones", async () => {
+    const audit = [
+      { id: 1, at: "2026-01-01T00:00:00Z", actor: "x", action: "DEMO_SCENARIO_RUN", fromState: "PENDING_DISPATCH", toState: "ACCEPTED" },
+      { id: 2, at: "2026-01-01T00:00:01Z", actor: "x", action: "SOMETHING_NEW" },
+    ];
+    vi.mocked(api.getDetails).mockResolvedValue(details(1, { audit }, { userStatus }) as never);
+    setup();
+    const cells = await screen.findAllByTestId("audit-action");
+    expect(cells[0]).toHaveTextContent("Запуск демо-сценария");
+    expect(cells[1]).toHaveTextContent("SOMETHING_NEW");
+    expect(within(cells[1]).queryByTestId("code-small")).toBeNull();
+    expect(screen.getAllByText(/Ожидает отправки/).length).toBeGreaterThan(0);
   });
 });

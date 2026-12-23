@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../api/endpoints";
 import { Pagination } from "../components/Pagination";
-import { fmtDate } from "../lib/format";
+import { Coded, Transition } from "../components/Coded";
+import { AUDIT_ACTION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -74,9 +75,13 @@ export function AuditPage() {
             <tr key={a.id}>
               <td>{fmtDate(a.at)}</td>
               <td>{a.actor}</td>
-              <td>{a.action}</td>
+              <td>
+                <Coded dict={AUDIT_ACTION_LABELS} code={a.action} />
+              </td>
               <td>{a.taskId ? <Link to={`/operator/tasks/${a.taskId}`}>{a.taskId.slice(0, 8)}…</Link> : ""}</td>
-              <td>{a.fromState || a.toState ? `${a.fromState ?? ""} → ${a.toState ?? ""}` : ""}</td>
+              <td>
+                <Transition from={a.fromState} to={a.toState} states={STATE_LABELS} />
+              </td>
               <td>{a.reason ?? ""}</td>
             </tr>
           ))}
