@@ -1,6 +1,7 @@
 package dev.exchangehub.app.operator.internal;
 
 import dev.exchangehub.app.common.ApiException;
+import dev.exchangehub.app.common.StartupFailure;
 import dev.exchangehub.app.dispatch.IntegrationHealth;
 import dev.exchangehub.app.dispatch.IntegrationStatus;
 import dev.exchangehub.app.identity.CurrentUser;
@@ -27,12 +28,12 @@ class OperatorTaskController {
     private final Tasks tasks;
     private final TaskCard card;
     private final IntegrationHealth integration;
-    private final dev.exchangehub.app.dispatch.DispatchGate gate;
+    private final StartupFailure startupFailure;
     private final SignatureRejections rejections;
 
     OperatorTaskController(Tasks tasks, TaskCard card, IntegrationHealth integration, SignatureRejections rejections,
-                           dev.exchangehub.app.dispatch.DispatchGate gate) {
-        this.gate = gate;
+                           StartupFailure startupFailure) {
+        this.startupFailure = startupFailure;
         this.tasks = tasks;
         this.card = card;
         this.integration = integration;
@@ -42,7 +43,7 @@ class OperatorTaskController {
     /** One shared alarm instead of one per task while the external system rejects our client token (H11). */
     @GetMapping("/integration-status")
     IntegrationStatusView integrationStatus() {
-        return new IntegrationStatusView(integration.status(), rejections.snapshot(), gate.seedFailure());
+        return new IntegrationStatusView(integration.status(), rejections.snapshot(), startupFailure.message());
     }
 
     /**

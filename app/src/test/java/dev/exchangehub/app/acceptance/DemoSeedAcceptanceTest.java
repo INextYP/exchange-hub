@@ -203,7 +203,7 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
         system.restartApp(Map.of("spring.profiles.active", "test,demo", "exchange-hub.demo.enabled", "true",
                 "exchange-hub.demo.seed-tasks", "300", "exchange-hub.emulator.base-url", "http://localhost:9"));
         assertThat(app("select count(*) from tasks")).isZero();
-        assertThat(system.app().getBean(dev.exchangehub.app.dispatch.DispatchGate.class).isOpen()).isTrue();
+        assertThat(system.app().getBean(dev.exchangehub.app.common.WorkGate.class).isOpen()).isTrue();
 
         Api.Res h = Api.anonymous().get("/actuator/health");
         assertThat(h.status()).as("the stack still comes up: %s", h).isEqualTo(200);
@@ -219,7 +219,7 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
     void sSeed6_theDispatcherClaimsNothingWhileTheGateIsClosedAndWorksAfterRelease() {
         // H29, review PR8 #5030728438: the seed closes the gate and opens it when it is done; closed, the real dispatcher claims nothing
         startSeeded(1000);
-        var gate = system.app().getBean(dev.exchangehub.app.dispatch.DispatchGate.class);
+        var gate = system.app().getBean(dev.exchangehub.app.common.WorkGate.class);
         assertThat(gate.isOpen()).as("the seed has finished, the gate is open").isTrue();
         long pending = app("select count(*) from tasks where state = 'PENDING_DISPATCH'");
         assertThat(pending).isPositive();
