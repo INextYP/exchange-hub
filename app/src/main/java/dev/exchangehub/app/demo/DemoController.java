@@ -28,6 +28,7 @@ import tools.jackson.databind.JsonNode;
  * scenarios. Roles are in the identity security configuration; every change is audited with the operator as actor.
  */
 @RestController
+@org.springframework.context.annotation.Profile("demo") // H24: no demo beans at all without the demo profile; DEMO_ENABLED is the second layer
 @RequestMapping("/api/demo")
 class DemoController {
 

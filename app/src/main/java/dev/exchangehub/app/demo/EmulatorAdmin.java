@@ -18,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
  * an answer the caller can use becomes a Problem: unreachable or rejecting emulator is 503, a refused switch is 400.
  */
 @Component
+@org.springframework.context.annotation.Profile("demo") // H24: no demo beans at all without the demo profile; DEMO_ENABLED is the second layer
 class EmulatorAdmin {
 
     /** A usable answer: status and parsed JSON body (null when empty or not JSON). */

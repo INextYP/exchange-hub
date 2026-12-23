@@ -3,10 +3,13 @@ package dev.exchangehub.app.acceptance;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.exchangehub.app.support.Api;
+import dev.exchangehub.app.support.TestSystem;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -15,6 +18,22 @@ class DemoAcceptanceTest extends AcceptanceTest {
 
     private static final List<String> SCENARIOS = List.of("LOST_RESPONSE", "UNAVAILABLE", "DUPLICATE_DELIVERY", "DELAYED_RESULT",
             "REJECTED", "RESULT_AFTER_MANUAL_CLOSE", "GARBAGE_MESSAGE", "MISSING_EXTERNALLY");
+
+    /**
+     * H24: only this class runs the app in the demo profile (demo beans exist only there) with DEMO_ENABLED on; every other
+     * acceptance test runs the ordinary mode with test secrets, so a difference between the profiles cannot hide a defect.
+     */
+    private static final Map<String, String> DEMO = Map.of("spring.profiles.active", "test,demo", "exchange-hub.demo.enabled", "true");
+
+    @BeforeAll
+    static void demoProfileOn() {
+        TestSystem.get().restartApp(DEMO);
+    }
+
+    @AfterAll
+    static void backToTheOrdinaryMode() {
+        TestSystem.get().restartApp();
+    }
 
     private static Api.Res run(Api api, String scenario) {
         return api.post("/api/demo/scenarios/" + scenario + "/run", null);
@@ -66,7 +85,7 @@ class DemoAcceptanceTest extends AcceptanceTest {
     @Test
     void sDemo2_whenDemoIsDisabledEveryDemoRouteAnswers404DemoDisabled() {
         UUID id = createTask("CONTRACT-001");
-        system.restartApp(Map.of("exchange-hub.demo.enabled", "false"));
+        system.restartApp(Map.of("spring.profiles.active", "test,demo", "exchange-hub.demo.enabled", "false")); // second layer: profile on, flag off
         try {
             Api op = Api.as("operator1");
             List<Api.Res> answers = List.of(op.get("/api/demo/faults"), op.put("/api/demo/faults", Map.of()),
@@ -78,7 +97,7 @@ class DemoAcceptanceTest extends AcceptanceTest {
                 assertThat(r.at("/code").asString()).isEqualTo("DEMO_DISABLED");
             }
         } finally {
-            system.restartApp();
+            system.restartApp(DEMO);
         }
     }
 

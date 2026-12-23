@@ -99,7 +99,12 @@ class FaultInjectionIsTestOnlyTest {
                 // DEMO_ENABLED — S-DEMO-2, audited); they cannot reach the app's own crash points. The list is exact, not a prefix:
                 // any other route with a fault/inject word, under /api/demo or not, still fails the test.
                 Set<String> emulatorFaultProxies = Set.of("/api/demo/faults", "/api/demo/faults/reset", "/api/demo/inject-garbage");
-                assertThat(routes).as("the proxy routes must exist where the scan looks").containsAll(emulatorFaultProxies);
+                if ("demo".equals(run.getValue())) {
+                    assertThat(routes).as("the proxy routes must exist where the scan looks").containsAll(emulatorFaultProxies);
+                } else {
+                    // H24: without the demo profile the demo beans are not loaded at all — no /api/demo route exists
+                    assertThat(routes).as("prod: no demo routes loaded").noneMatch(r -> r.startsWith("/api/demo"));
+                }
                 assertThat(routes).as(run.getValue()).filteredOn(r -> !emulatorFaultProxies.contains(r))
                         .noneMatch(r -> FAULT_WORD.matcher(r).find() || r.toLowerCase().contains("/test"));
                 proveTheExemption(run.getValue(), "http://localhost:" + ctx.getEnvironment().getProperty("local.server.port"));
@@ -168,6 +173,8 @@ class FaultInjectionIsTestOnlyTest {
                 // emulator nobody listens on, so no request can change a real emulator's state
                 "--exchange-hub.identity.seed-demo-users=true",
                 "--exchange-hub.emulator.base-url=http://127.0.0.1:9",
+                // H24: even with the flag on, the prod run must have no demo routes — the profile is a layer of its own
+                "--exchange-hub.demo.enabled=true",
                 "--spring.profiles.active=" + profile);
     }
 }
