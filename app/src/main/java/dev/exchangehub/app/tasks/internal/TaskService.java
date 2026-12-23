@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Initiator-facing use cases: idempotent creation (D01), similar-task hint, registry, acknowledgement (T18). */
 @Service
-class TaskService {
+public class TaskService {
 
     record Created(Task task, boolean replayed, List<TaskDtos.SimilarTaskHint> similar) { }
 
@@ -92,6 +92,18 @@ class TaskService {
                     Instant at = rs.getObject("created_at", java.time.OffsetDateTime.class).toInstant();
                     return new TaskDtos.SimilarTaskHint(rs.getObject("id", UUID.class), at, Duration.between(at, now).toMinutes());
                 }).list();
+    }
+
+    /**
+     * A new task for a named initiator with a fresh idempotency key, created like the initiator's own request (T1, same
+     * validation, same audit and outbox). Used by the demo scenarios (H21); the caller is responsible for who may ask.
+     */
+    @Transactional
+    public Task createOnBehalf(String initiatorUsername, String operationType, String reference, String amount, String comment) {
+        var row = jdbc.sql("select id, display_name from users where username = :u").param("u", initiatorUsername)
+                .query((rs, n) -> new CurrentUser(rs.getObject("id", UUID.class), initiatorUsername, rs.getString("display_name"), Role.INITIATOR))
+                .optional().orElseThrow(() -> ApiException.notFound("User " + initiatorUsername + " does not exist"));
+        return create(row, ids.next(), new TaskDtos.TaskInput(operationType, reference, amount, comment)).task();
     }
 
     /** An initiator's foreign task looks nonexistent (404, spec §2). */

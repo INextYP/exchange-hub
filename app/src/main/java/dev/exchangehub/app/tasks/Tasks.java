@@ -1,6 +1,7 @@
 package dev.exchangehub.app.tasks;
 
 import dev.exchangehub.app.tasks.internal.TaskRepository;
+import dev.exchangehub.app.tasks.internal.TaskService;
 import dev.exchangehub.app.tasks.internal.UserStatusMapper;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,9 +14,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class Tasks {
 
     private final TaskRepository repo;
+    private final TaskService service;
 
-    Tasks(TaskRepository repo) {
+    Tasks(TaskRepository repo, TaskService service) {
         this.repo = repo;
+        this.service = service;
+    }
+
+    /**
+     * Creates a task on behalf of the named initiator with a fresh idempotency key (demo scenarios, H21). Same rules as a
+     * request from the initiator: validation, audit and the outbox entry in one transaction.
+     */
+    public Task createOnBehalf(String initiatorUsername, OperationType type, String reference, String amount, String comment) {
+        return service.createOnBehalf(initiatorUsername, type.name(), reference, amount, comment);
     }
 
     /** The plain-language status of a task, the same one the initiator sees (spec §4.1). */

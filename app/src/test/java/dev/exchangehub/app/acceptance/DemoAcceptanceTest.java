@@ -20,6 +20,10 @@ class DemoAcceptanceTest extends AcceptanceTest {
         return api.post("/api/demo/scenarios/" + scenario + "/run", null);
     }
 
+    private static boolean isOn(JsonNode v) {
+        return v.isBoolean() ? v.asBoolean() : v.asLong() > 0;
+    }
+
     private static UUID taskOf(Api.Res run) {
         assertThat(run.status()).as("%s", run).isEqualTo(200);
         return UUID.fromString(run.at("/taskId").asString());
@@ -103,8 +107,8 @@ class DemoAcceptanceTest extends AcceptanceTest {
                 assertThat(Api.as("initiator2").get("/api/tasks/" + id).status()).isEqualTo(404);
                 JsonNode applied = emulator.faults().json();
                 JsonNode reported = r.at("/faults");
-                assertThat(reported.at(fault.get(s)).asLong()).as("%s fault in response", s).isPositive();
-                assertThat(applied.at(fault.get(s)).asLong()).as("%s fault on the emulator", s).isPositive();
+                assertThat(isOn(reported.at(fault.get(s)))).as("%s fault in response", s).isTrue();
+                assertThat(isOn(applied.at(fault.get(s)))).as("%s fault on the emulator", s).isTrue();
             }
         }
         // a run starts from a clean state: the switch of the previous scenario does not survive
@@ -161,13 +165,16 @@ class DemoAcceptanceTest extends AcceptanceTest {
         assertThat(op.put("/api/demo/faults", Map.of("duplicateDeliveryNext", 2)).status()).isEqualTo(200);
         assertThat(op.post("/api/demo/faults/reset", null).status()).isEqualTo(200);
         assertThat(op.post("/api/demo/inject-garbage", null).status()).isEqualTo(202);
-        assertThat(op.post("/api/demo/tasks/" + id + "/forget", null).status()).isEqualTo(204);
+        UUID missing = taskOf(run(op, "MISSING_EXTERNALLY"));
+        pump();
+        assertThat(op.post("/api/demo/tasks/" + missing + "/forget", null).status()).isEqualTo(204);
 
         Api.Res r = Api.as("supervisor1").get("/api/audit?size=100&actor=operator1");
         List<JsonNode> entries = list(r.at("/items"));
         assertThat(entries).extracting(e -> e.get("action").asString())
                 .contains("DEMO_SCENARIO_RUN", "DEMO_FAULTS_SET", "DEMO_FAULTS_RESET", "DEMO_INJECT_GARBAGE", "DEMO_FORGET");
-        JsonNode run = entries.stream().filter(e -> e.get("action").asString().equals("DEMO_SCENARIO_RUN")).findFirst().orElseThrow();
+        JsonNode run = entries.stream().filter(e -> e.get("action").asString().equals("DEMO_SCENARIO_RUN")
+                && e.at("/details/scenarioId").asString().equals("REJECTED")).findFirst().orElseThrow();
         assertThat(run.at("/taskId").asString()).isEqualTo(id.toString());
         assertThat(run.at("/details/scenarioId").asString()).isEqualTo("REJECTED");
         assertThat(run.at("/details/taskId").asString()).isEqualTo(id.toString());
