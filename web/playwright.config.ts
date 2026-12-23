@@ -6,7 +6,7 @@ export default defineConfig({
   retries: 0,
   workers: 1,
   // The CI artifact is web/playwright-report/: the HTML report and the traces both live under it.
-  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report/html" }]],
   outputDir: "playwright-report/test-results",
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:5173",
