@@ -93,7 +93,7 @@ test('session span ignores leading attachment records inherited from the parent 
 });
 
 test('sanitizer removes secrets and personal data but keeps UUIDs', () => {
-  const s = createSanitizer({ identity, literals: ['super-hmac-secret-value'] });
+  const s = createSanitizer({ identity, literals: ['super-hmac-secret-value'], words: [] });
   const sid = '99cfbc45-6752-4916-bd65-3faa83e635a8';
   const input = JSON.stringify({
     sessionId: sid,
@@ -207,7 +207,7 @@ test('buildSessions marks resumed sessions as restart and sessions without repli
 
 test('residual scan: Java annotations are not e-mails, an escaped newline before a redaction is not a secret, real ones still are', async () => {
   const { createSanitizer } = await import('../sanitize.mjs');
-  const s = createSanitizer({ identity: { home: 'C:\\Users\\jane.doe', username: 'jane.doe', hostname: 'WORKSTATION42' } });
+  const s = createSanitizer({ identity: { home: 'C:\\Users\\jane.doe', username: 'jane.doe', hostname: 'WORKSTATION42' }, words: [] });
   assert.deepEqual(s.findResiduals('package-info: x@org.springframework.modulith.ApplicationModule'), {});
   assert.deepEqual(s.findResiduals('"APP_DB_PASSWORD: \\n<REDACTED:secret>"'), {});
   assert.equal(s.findResiduals('mail jane@corp.example.ru').email, 1);
@@ -226,6 +226,12 @@ test('H34: private words anywhere become <PRIVATE>, the settings deny list goes 
   assert.equal(s.sanitizeString('cd JOHNDO~1.DOE'), 'cd <SHORT-NAME>');
   assert.equal(s.sanitizeString('C:\\Users\\joh\n      ndoe.smith\\AppData'), '<HOME>\\AppData'); // wrap at any position
   assert.equal(s.sanitizeString('git log master~1 origin~2'), 'git log master~1 origin~2');
+  assert.equal(s.sanitizeString('C:\\Users\\jo\nhn.doe\\x'), '<HOME>\\x'); // a wrap without indentation
+  assert.equal(s.sanitizeString('cd ABCDE~12.TXT'), 'cd <SHORT-NAME>');
+  assert.equal(s.sanitizeString('Denied tool calls, as tool or tool(pattern):\n\n- Bash(x)\nend'), 'Denied tool calls, as tool or tool(pattern): <PRIVATE-DENY-RULES>\nend');
+  assert.equal(s.sanitizeString('a\nkey at <HOME>\\.ssh\\id_x\nb'), 'a\n<PRIVATE-DENY-RULES>\nb');
+  const long = 'Denied tool calls'.repeat(20000);
+  const t0 = Date.now(); s.sanitizeString(long); assert.ok(Date.now() - t0 < 1000, 'linear on long lines');
   assert.deepEqual(s.findResiduals(JSON.stringify(s.sanitizeString('pattern C:/Users\nnext line'))), {}); // a bare drive-Users mention
   const reminder = 'Denied tool calls, as tool or tool(pattern):\n- Read(//c/Users/x/.ssh/**)\n- Bash(ssh:*)\n\nWhile auto mode is active';
   assert.equal(s.sanitizeString(reminder), 'Denied tool calls, as tool or tool(pattern): <PRIVATE-DENY-RULES>\n\nWhile auto mode is active');

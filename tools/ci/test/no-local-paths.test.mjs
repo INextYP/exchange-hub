@@ -56,5 +56,14 @@ test('H34: the local word list is optional and ignored by git', async () => {
   const fs = await import('node:fs');
   const { loadPrivateWords, PRIVATE_WORDS_FILE } = await import('../no-local-paths.mjs');
   assert.deepEqual(loadPrivateWords('does-not-exist.txt'), []);
+  const path = await import('node:path'); const { fileURLToPath } = await import('node:url');
+  const build = fileURLToPath(new URL('../../../build/', import.meta.url)); // ignored folder inside the project
+  fs.mkdirSync(build, { recursive: true });
+  const f = path.join(fs.mkdtempSync(path.join(build, 'pw-')), 'w.txt');
+  fs.writeFileSync(f, Buffer.from('\uFEFFjohndoe\r\n', 'utf16le'));
+  assert.throws(() => loadPrivateWords(f), /not UTF-8/);
+  fs.writeFileSync(f, '\uFEFFjohndoe\r\n# comment\n');
+  assert.deepEqual(loadPrivateWords(f), ['johndoe']);
+  fs.rmSync(path.dirname(f), { recursive: true });
   assert.match(fs.readFileSync(new URL('../../../.gitignore', import.meta.url), 'utf8'), new RegExp('^/?' + PRIVATE_WORDS_FILE.replace(/\./g, '\\.') + '$', 'm'));
 });

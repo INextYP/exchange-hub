@@ -29,7 +29,8 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [], w
 
   // H34: the deny list of .claude/settings.local.json, as Claude Code repeats it in system reminders, goes as a whole —
   // it names the private folders the project was isolated from. Works on decoded text and on encoded JSONL (\n).
-  add('deny-rules', /(Denied tool calls[^\n\\]*?:)((?:(?:\r?\n|\\r\\n|\\n)- (?:(?!\\n)[^\r\n])*)+)/g,
+  // The header is matched exactly (no lazy scan, so no quadratic time on long lines); blank lines before items are allowed.
+  add('deny-rules', /(Denied tool calls(?:, as tool or tool\(pattern\))?:)((?:(?:\r?\n|\\r\\n|\\n)+- (?:(?!\\n)[^\r\n])*)+)/g,
     (_m, header) => `${header} <PRIVATE-DENY-RULES>`);
 
   for (const lit of [...new Set(literals)].filter((l) => l && l.length >= 6).sort((a, b) => b.length - a.length)) {
@@ -77,7 +78,8 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [], w
   // the encoded project directory — so the archive passes the same patterns as tools/ci/no-local-paths.mjs
   // a tool may wrap the line right inside the user name of a home path (Gradle wraps at a fixed width, see the tests):
   // when the path ends at a line break, the first word of the indented next line belongs to it
-  const WRAP = String.raw`(?:(?:\r?\n|\\r\\n|\\n)[ \t]+[^\\/"'\`\s<>]+)?`;
+  // (indented or not); only name characters are taken, so at worst the first word of the next line goes too
+  const WRAP = String.raw`(?:(?:\r?\n|\\r\\n|\\n)[ \t]*[A-Za-z0-9._~-]+)?`;
   add('home-path', new RegExp(String.raw`[A-Za-z]:(?:\\+|\/+)Users(?:(?:\\+|\/+)[^\\/"'\`\s<>]*)?(?![A-Za-z0-9])` + WRAP, 'gi'), () => '<HOME>');
   add('home-path', new RegExp(String.raw`(?<![A-Za-z0-9])\/[a-z]\/Users\/[^\\/"'\`\s<>]*` + WRAP, 'gi'), () => '<HOME>'); // Git Bash
   add('home-path', /(?:\\)+Users(?:\\)+[^\\/"'`\s<>]*/gi, () => '<HOME>');
@@ -95,10 +97,10 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [], w
   }
 
   // an 8.3 short name anywhere (JOHNDO~1.DOE): it is built from the user name
-  add('home-path', /(?<![A-Za-z0-9])[A-Z0-9]{6}~[0-9](?:\.[A-Z0-9]{1,3})?(?![A-Za-z0-9])/g, () => '<SHORT-NAME>');
+  add('home-path', /(?<![A-Za-z0-9])(?:[A-Z0-9]{6}~[0-9]|[A-Z0-9]{5}~[0-9]{2})(?:\.[A-Z0-9]{1,3})?(?![A-Za-z0-9])/g, () => '<SHORT-NAME>');
 
   // H34: retellings of the same deny list (session summaries, notes) — any line naming the SSH folder as a denied path
-  const DENY_LINE = /~\/\.ssh|\.ssh\/\*\*|`\.ssh`/;
+  const DENY_LINE = /\.ssh(?:[\\/*`]|$)/; // ~/.ssh/**, <HOME>\.ssh\…, `.ssh` — over-scrubbing a line about SSH is acceptable
   function denyLines(s, count) {
     if (!s.includes('.ssh')) return { out: s, n: 0 };
     let n = 0;

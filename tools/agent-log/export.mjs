@@ -146,12 +146,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
   console.log('residual check: clean');
+  // H34: without the local word list the checks below would pass vacuously (fresh clone, worktree): stop instead
+  const words = loadPrivateWords();
+  if (!words.length) {
+    console.error('private-words.local.txt is missing or empty in this checkout: private words were neither scrubbed nor checked');
+    process.exit(1);
+  }
   // H33/H34: the same patterns, hashed names and private words as the CI check of tracked files, plus this machine's names
   const id = defaultIdentity();
   const textEntries = r.entries.filter((e) => !/\.(png|zip)$/i.test(e.name))
     .map((e) => ({ name: e.name, text: Buffer.isBuffer(e.data) ? e.data.toString('utf8') : String(e.data) }));
   const leaks = scanFiles(textEntries, localPathPatterns({ username: id.username, hostname: id.hostname }),
-    loadIdentityHashes(), loadPrivateWords());
+    loadIdentityHashes(), words);
   if (leaks.length) {
     for (const l of leaks.slice(0, 50)) console.error(`${l.file}:${l.line} → ${l.pattern}`);
     console.error(`LOCAL PATHS OR MACHINE NAMES IN THE ARCHIVE: ${leaks.length}`);

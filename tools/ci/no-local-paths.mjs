@@ -50,7 +50,11 @@ export const PRIVATE_WORDS_FILE = 'private-words.local.txt';
 
 export function loadPrivateWords(file = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', PRIVATE_WORDS_FILE)) {
   if (!fs.existsSync(file)) return [];
-  return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((w) => w.trim()).filter((w) => w.length >= 4 && !w.startsWith('#'));
+  const buf = fs.readFileSync(file);
+  const text = buf.toString('utf8');
+  // PowerShell 5.1 `>` writes UTF-16, Notepad may write cp1251: such a file would load "fine" and never match
+  if (buf.includes(0) || text.includes('\uFFFD')) throw new Error(`${PRIVATE_WORDS_FILE}: not UTF-8 — save it as UTF-8`);
+  return text.replace(/^\uFEFF/, '').split(/\r?\n/).map((w) => w.trim()).filter((w) => w.length >= 4 && !w.startsWith('#'));
 }
 
 const wordRes = new WeakMap();
