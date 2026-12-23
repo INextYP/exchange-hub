@@ -29,19 +29,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     staleTime: Infinity,
   });
 
+  // Forget data of the previous user but keep the "me" query the provider observes.
+  const dropOtherQueries = () => qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+
   const value: AuthState = {
     user: q.data ?? null,
     loading: q.isLoading,
     login: async (u, p) => {
       const me = await api.login(u, p);
-      qc.clear();
+      dropOtherQueries();
       qc.setQueryData(["me"], me);
     },
     logout: async () => {
       try {
         await api.logout();
       } finally {
-        qc.clear();
+        dropOtherQueries();
         qc.setQueryData(["me"], null);
       }
     },
