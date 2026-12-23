@@ -15,6 +15,7 @@ import type {
   ReconciliationAction,
   ReconciliationItem,
   ReconciliationRun,
+  ReconciliationState,
   SimilarTaskHint,
   TaskDetails,
   TaskInput,
@@ -112,11 +113,8 @@ export const api = {
 
   startReconciliation: (): Promise<ReconciliationRun> =>
     unwrap(client.POST("/api/reconciliation/runs")),
-  latestReconciliation: (): Promise<ReconciliationRun | null> =>
-    client.GET("/api/reconciliation/runs/latest").then((r) => {
-      if (r.response.status === 404) return null;
-      return unwrap(Promise.resolve(r));
-    }),
+  latestReconciliation: (): Promise<ReconciliationState> =>
+    unwrap(client.GET("/api/reconciliation/runs/latest")),
   actOnReconciliationItem: (
     itemId: string,
     action: ReconciliationAction,

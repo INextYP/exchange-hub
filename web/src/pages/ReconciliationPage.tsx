@@ -5,7 +5,7 @@ import { api } from "../api/endpoints";
 import type { ReconciliationAction, ReconciliationItem } from "../api/types";
 import { useAuth } from "../auth";
 import { ActionDialog } from "../components/ActionDialog";
-import { DISCREPANCY_LABELS, RECON_ACTION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
+import { DISCREPANCY_LABELS, RECON_ACTION_LABELS, STATE_LABELS, fmtDate, fmtTime } from "../lib/format";
 import { actionErrorText } from "../lib/errors";
 
 /** How often the page asks for the running reconciliation. */
@@ -17,11 +17,11 @@ export function ReconciliationPage() {
   const qc = useQueryClient();
   const [dlg, setDlg] = useState<{ item: ReconciliationItem; action: ReconciliationAction } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // H30: the run is a background job; while it is RUNNING the page asks again until it is FINISHED or FAILED
+  // H30: the run is a background job; while it is RUNNING the page asks again until it is COMPLETED or FAILED; H31: the table is always the last completed run, the attempt is one line above it
   const q = useQuery({
     queryKey: ["reconciliation", "latest"],
     queryFn: api.latestReconciliation,
-    refetchInterval: (query) => (query.state.data?.status === "RUNNING" ? RECON_POLL_MS : false),
+    refetchInterval: (query) => (query.state.data?.currentAttempt?.status === "RUNNING" ? RECON_POLL_MS : false),
   });
   const start = useMutation({
     mutationFn: api.startReconciliation,
@@ -34,8 +34,9 @@ export function ReconciliationPage() {
       void qc.invalidateQueries({ queryKey: ["reconciliation"] }); // "already running": show that run
     },
   });
-  const run = q.data;
-  const running = run?.status === "RUNNING";
+  const run = q.data?.lastCompleted ?? null;
+  const attempt = q.data?.currentAttempt ?? null;
+  const running = attempt?.status === "RUNNING";
   return (
     <div>
       <h1>Сверка</h1>
@@ -51,18 +52,20 @@ export function ReconciliationPage() {
           {error}
         </p>
       )}
-      {q.isSuccess && !run && <p className="muted">Сверок ещё не было</p>}
-      {running && run && (
+      {q.isSuccess && !run && !attempt && <p className="muted">Сверок ещё не было</p>}
+      {running && attempt && (
         <p role="status" data-testid="recon-running">
-          Идёт сверка… Запущена {fmtDate(run.startedAt)} ({run.startedBy}). Страница обновится сама, когда она закончится; новую сверку до этого запустить нельзя.
+          Идёт сверка… (запустил {attempt.startedBy} в {fmtTime(attempt.startedAt)}). Страница обновится сама, когда она закончится; новую сверку до этого запустить нельзя.
+          {run ? " Ниже результат последней завершённой сверки." : ""}
         </p>
       )}
-      {run?.status === "FAILED" && (
+      {attempt?.status === "FAILED" && (
         <p className="error" role="alert" data-testid="recon-failed">
-          Сверка от {fmtDate(run.startedAt)} ({run.startedBy}) не удалась: {run.failure ?? "причина не записана"}. Ничего не сравнивалось; запустите сверку заново.
+          Последний запуск не удался: {attempt.failure ?? "причина не записана"} ({fmtTime(attempt.finishedAt ?? attempt.startedAt)}).
+          {run ? " Ниже результат последней завершённой сверки, её расхождения остаются открытыми." : " Запустите сверку заново."}
         </p>
       )}
-      {run && run.status === "FINISHED" && (
+      {run && (
         <>
           <p>
             Запущена {fmtDate(run.startedAt)} ({run.startedBy}), завершена {fmtDate(run.finishedAt)}. Проверено: {run.checked}, совпало:{" "}

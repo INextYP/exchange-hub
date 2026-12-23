@@ -890,6 +890,14 @@ export interface components {
             matched?: number;
             items: components["schemas"]["ReconciliationItem"][];
         };
+        /** @description Problem of the 409 on start. The run fields are optional: in the short window between taking the guard and storing the run they are not known yet. */
+        ReconciliationRunningProblem: components["schemas"]["Problem"] & {
+            /** Format: uuid */
+            runId?: string;
+            /** Format: date-time */
+            startedAt?: string;
+            startedBy?: string;
+        };
         /**
          * @description RUNNING: `finishedAt` is null. COMPLETED: compared, the items are the findings. FAILED: nothing was compared, `failure` says why (the external system was unavailable, or `процесс перезапущен` when the process died during the run).
          * @enum {string}
@@ -1587,13 +1595,13 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            /** @description `RECONCILIATION_RUNNING` (the body carries `runId`, `startedAt` and `startedBy` of the running one) or `DEMO_SEED_RUNNING` (the demo data is still being loaded; a comparison now would report false discrepancies, try again when `/actuator/health` is UP). */
+            /** @description `RECONCILIATION_RUNNING` (a run is going; `runId`, `startedAt` and `startedBy` describe it when it is known) or `DEMO_SEED_RUNNING` (the demo data is still being loaded; a comparison now would report false discrepancies, try again when `/actuator/health` is UP). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ReconciliationRunningProblem"];
                 };
             };
         };
