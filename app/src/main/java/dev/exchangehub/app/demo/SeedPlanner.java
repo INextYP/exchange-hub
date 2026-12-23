@@ -26,6 +26,10 @@ import javax.crypto.spec.SecretKeySpec;
  * 2 percent unfinished, and nine deliberate discrepancies for the reconciliation (references {@code RECON-*}), see
  * {@link #DELIBERATE}. Known limitation: the emulator's seed endpoint does not take message ids, so the ids of the seeded
  * inbound messages in the app are the app's own and differ from those in the emulator's message log.
+ *
+ * <p>The deliberate discrepancies include an artificial state: ACCEPTED tasks with no active result-timeout status check. A running
+ * system cannot reach it (after acceptance there is always such a check); it is built on purpose so that the reconciliation has
+ * something to find that the dispatcher would otherwise repair on its own.
  */
 final class SeedPlanner {
 
@@ -77,20 +81,22 @@ final class SeedPlanner {
             "По согласованию с руководителем, повторно создадим позже");
     private static final List<String> COMMENTS = List.of("Срочно", "По запросу клиента", "Заявка из отделения", "Повторное обращение", "Проверить реквизиты");
 
-    private final Random rnd = new Random(20261221L);
+    private final Random rnd;
     private final Instant now;
     private final List<User> initiators;
     private final byte[] secret;
     private final Plan plan = new Plan();
 
-    private SeedPlanner(Instant now, List<User> initiators, String hmacSecret) {
+    private SeedPlanner(Instant now, List<User> initiators, String hmacSecret, Random rnd) {
+        this.rnd = rnd;
         this.now = now;
         this.initiators = initiators;
         this.secret = hmacSecret.getBytes(StandardCharsets.UTF_8);
     }
 
-    static Plan plan(int n, Instant now, List<User> initiators, String hmacSecret) {
-        SeedPlanner p = new SeedPlanner(now, initiators, hmacSecret);
+    /** @param random the source of every choice; give it a fixed seed and the same {@code n} and {@code now} give the same data */
+    static Plan plan(int n, Instant now, List<User> initiators, String hmacSecret, Random random) {
+        SeedPlanner p = new SeedPlanner(now, initiators, hmacSecret, random);
         p.build(n);
         return p.plan;
     }

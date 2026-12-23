@@ -79,7 +79,7 @@ class DemoDataSeeder implements ApplicationRunner {
         }
         long started = System.nanoTime();
         try {
-            SeedPlanner.Plan plan = SeedPlanner.plan(n, clock.instant(), initiators, hmacSecret);
+            SeedPlanner.Plan plan = SeedPlanner.plan(n, clock.instant(), initiators, hmacSecret, new java.util.Random(props.seedRandom()));
             List<Map<String, Object>> ops = plan.emulatorOperations;
             // Executed operations first, the app's rows next, and only then the operations the emulator still has to execute:
             // it would complete those within a second and call the app back, and a callback for a task that is not written yet
