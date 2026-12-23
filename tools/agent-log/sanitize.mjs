@@ -78,7 +78,7 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [], w
   // a tool may wrap the line right inside the user name of a home path (Gradle wraps at a fixed width, see the tests):
   // when the path ends at a line break, the first word of the indented next line belongs to it
   const WRAP = String.raw`(?:(?:\r?\n|\\r\\n|\\n)[ \t]+[^\\/"'\`\s<>]+)?`;
-  add('home-path', new RegExp(String.raw`[A-Za-z]:(?:\\+|\/+)Users(?:\\+|\/+)[^\\/"'\`\s<>]*` + WRAP, 'gi'), () => '<HOME>');
+  add('home-path', new RegExp(String.raw`[A-Za-z]:(?:\\+|\/+)Users(?:(?:\\+|\/+)[^\\/"'\`\s<>]*)?(?![A-Za-z0-9])` + WRAP, 'gi'), () => '<HOME>');
   add('home-path', new RegExp(String.raw`(?<![A-Za-z0-9])\/[a-z]\/Users\/[^\\/"'\`\s<>]*` + WRAP, 'gi'), () => '<HOME>'); // Git Bash
   add('home-path', /(?:\\)+Users(?:\\)+[^\\/"'`\s<>]*/gi, () => '<HOME>');
   add('home-path', /\b[A-Za-z]--Users-/g, () => '<HOME-ENC>-');

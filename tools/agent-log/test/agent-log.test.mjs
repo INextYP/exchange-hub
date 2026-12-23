@@ -226,6 +226,7 @@ test('H34: private words anywhere become <PRIVATE>, the settings deny list goes 
   assert.equal(s.sanitizeString('cd JOHNDO~1.DOE'), 'cd <SHORT-NAME>');
   assert.equal(s.sanitizeString('C:\\Users\\joh\n      ndoe.smith\\AppData'), '<HOME>\\AppData'); // wrap at any position
   assert.equal(s.sanitizeString('git log master~1 origin~2'), 'git log master~1 origin~2');
+  assert.deepEqual(s.findResiduals(JSON.stringify(s.sanitizeString('pattern C:/Users\nnext line'))), {}); // a bare drive-Users mention
   const reminder = 'Denied tool calls, as tool or tool(pattern):\n- Read(//c/Users/x/.ssh/**)\n- Bash(ssh:*)\n\nWhile auto mode is active';
   assert.equal(s.sanitizeString(reminder), 'Denied tool calls, as tool or tool(pattern): <PRIVATE-DENY-RULES>\n\nWhile auto mode is active');
   const encoded = JSON.stringify({ t: reminder }).slice(1, -1);
