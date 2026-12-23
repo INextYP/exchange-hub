@@ -10,7 +10,7 @@
 // Output: a markdown table on stdout and the full result as JSON (default build/load-result.json).
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import os from 'node:os';
 
 const arg = (name, def) => {
@@ -277,7 +277,8 @@ async function main() {
   const overall = summarize(all.flatMap((s) => s.lat), all.reduce((n, s) => n + s.errors, 0), CFG.duration);
   const cpus = os.cpus();
   const result = {
-    config: CFG, label: CFG.label, startedAt: new Date(started).toISOString(), measuredSeconds: CFG.duration,
+    // the result is committed to docs/: never an absolute local path in it, only the path relative to the working directory
+    config: { ...CFG, out: relative(process.cwd(), resolve(CFG.out)).split(sep).join('/') }, label: CFG.label, startedAt: new Date(started).toISOString(), measuredSeconds: CFG.duration,
     machine: { cpus: cpus.length, cpuModel: cpus[0]?.model, totalMemBytes: os.totalmem(), node: process.version, platform: `${os.type()} ${os.release()}` },
     virtualUsers: { initiators: CFG.initiators, operators: CFG.operators, supervisors: CFG.supervisors },
     inFlightAtEnd, reconciliationRuns, overall, endpoints, emulator: { before, after, operationsExecutedMoreThanOnce: after.operationsExecutedMoreThanOnce },
