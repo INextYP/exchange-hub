@@ -124,7 +124,8 @@ jobs:
   # H08: `docker compose up` from a clean clone must come up with no setup (demo profile), and the same
   # images must refuse to start with the DEMO-ONLY secrets once the demo profile is off.
   compose:
-    runs-on: ubuntu-latest
+    # pinned: ubuntu-latest moved to 26.04, which Playwright 1.56 cannot install browsers for (PR #8 CI run)
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
