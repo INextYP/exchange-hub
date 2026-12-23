@@ -13,5 +13,11 @@ final class ReconciliationViews {
                 Integer externalExecutionCount, List<String> suggestedActions, String resolvedAction, String resolvedBy,
                 Instant resolvedAt) { }
 
-    record Run(UUID id, Instant startedAt, Instant finishedAt, String startedBy, int checked, int matched, List<Item> items) { }
+    /** A run newer than the last completed one that did not complete (contract {@code ReconciliationAttempt}). */
+    record Attempt(UUID id, String status, Instant startedAt, Instant finishedAt, String startedBy, String failure) { }
+
+    /** Contract {@code ReconciliationState}: the screen is the last completed run, the attempt is shown beside it. */
+    record State(Run lastCompleted, Attempt currentAttempt) { }
+
+    record Run(UUID id, String status, String failure, Instant startedAt, Instant finishedAt, String startedBy, int checked, int matched, List<Item> items) { }
 }

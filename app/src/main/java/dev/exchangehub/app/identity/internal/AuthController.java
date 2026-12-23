@@ -4,6 +4,7 @@ import dev.exchangehub.app.audit.AuditEntry;
 import dev.exchangehub.app.audit.AuditLog;
 import dev.exchangehub.app.common.ApiException;
 import dev.exchangehub.app.common.Problems;
+import dev.exchangehub.app.common.StartupFailure;
 import dev.exchangehub.app.identity.CurrentUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -35,9 +36,10 @@ class AuthController {
 
     record LoginRequest(String username, String password) { }
 
-    record CurrentUserDto(String username, String displayName, String role) {
-        static CurrentUserDto of(CurrentUser u) {
-            return new CurrentUserDto(u.username(), u.displayName(), u.role().name());
+    /** {@code systemNotice}: why the demo data could not be loaded, for every role, so that an empty list is explained (H29, H30). */
+    record CurrentUserDto(String username, String displayName, String role, String systemNotice) {
+        static CurrentUserDto of(CurrentUser u, String systemNotice) {
+            return new CurrentUserDto(u.username(), u.displayName(), u.role().name(), systemNotice);
         }
     }
 
@@ -50,8 +52,10 @@ class AuthController {
     private final HttpSessionSecurityContextRepository contextRepository = new HttpSessionSecurityContextRepository();
 
     private final CsrfTokenRepository csrfTokens;
+    private final StartupFailure startupFailure;
 
-    AuthController(UserRepository users, PasswordEncoder encoder, AuditLog audit, CsrfTokenRepository csrfTokens) {
+    AuthController(UserRepository users, PasswordEncoder encoder, AuditLog audit, CsrfTokenRepository csrfTokens, StartupFailure startupFailure) {
+        this.startupFailure = startupFailure;
         this.users = users;
         this.encoder = encoder;
         this.audit = audit;
@@ -100,7 +104,7 @@ class AuthController {
         // a token issued to the anonymous session must not survive authentication (token fixation)
         csrfTokens.saveToken(csrfTokens.generateToken(request), request, response);
         audit.record(AuditEntry.of(user.username(), "LOGIN").withDetails(Map.of("role", user.role().name())));
-        return ResponseEntity.ok(CurrentUserDto.of(user));
+        return ResponseEntity.ok(CurrentUserDto.of(user, startupFailure.message()));
     }
 
     @PostMapping("/logout")
@@ -119,6 +123,6 @@ class AuthController {
 
     @GetMapping("/me")
     CurrentUserDto me(Authentication authentication) {
-        return CurrentUserDto.of(CurrentUser.of(authentication));
+        return CurrentUserDto.of(CurrentUser.of(authentication), startupFailure.message());
     }
 }

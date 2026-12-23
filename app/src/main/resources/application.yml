@@ -35,6 +35,9 @@ management:
         order: DOWN,OUT_OF_SERVICE,DEGRADED,UP,UNKNOWN
         http-mapping:
           DEGRADED: 200         # a foreign system rejecting our token must not make the orchestrator restart us
+          # a custom mapping replaces the defaults: without these two lines DOWN answered 200 and compose never waited (PR8 CI)
+          DOWN: 503
+          OUT_OF_SERVICE: 503
 
 exchange-hub:
   inbound:

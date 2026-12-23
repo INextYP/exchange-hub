@@ -28,7 +28,7 @@ export function IntegrationBanner({ now = Date.now }: { now?: () => number } = {
   // a rejection with no timestamp cannot be proven old, so it counts as recent
   const sigRecent = !!sig && sig.total > 0 && (Number.isNaN(lastAt) || now() - lastAt <= SIGNATURE_ALARM_WINDOW_MS);
   const sigOld = !!sig && sig.total > 0 && !sigRecent;
-  if (!s.clientTokenRejected && !sigRecent) {
+  if (!s.clientTokenRejected && !sigRecent && !s.demoSeedFailure) {
     // old rejections: no alarm, only a neutral line for the operator
     if (sigOld && sig && user?.role === "OPERATOR") {
       return (
@@ -42,6 +42,9 @@ export function IntegrationBanner({ now = Date.now }: { now?: () => number } = {
   return (
     <div className="banner banner-danger" role="alert" data-testid="integration-banner">
       <strong>Состояние интеграции</strong>
+      {s.demoSeedFailure && (
+        <p data-testid="demo-seed-failure">Засев демо-данных не удался: {s.demoSeedFailure}</p>
+      )}
       {s.clientTokenRejected && (
         <p>
           Внешняя система отклоняет наш токен (HTTP {s.lastHttpStatus ?? "?"}) с {fmtDate(s.since)}. Задания

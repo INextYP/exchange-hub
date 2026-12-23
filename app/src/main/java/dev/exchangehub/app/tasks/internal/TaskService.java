@@ -32,6 +32,8 @@ public class TaskService {
     record Filter(List<TaskState> states, String operationType, String initiator, boolean actionRequired,
                   Boolean attentionRequired, Boolean discrepancy, String q, Instant createdFrom, Instant createdTo, String sort) { }
 
+    static final long COUNT_CAP = 1000;
+
     private static final Map<String, String> SORTS = Map.of(
             "createdAt,desc", "t.created_at desc", "createdAt,asc", "t.created_at asc", "updatedAt,desc", "t.updated_at desc");
 
@@ -181,11 +183,15 @@ public class TaskService {
             throw ApiException.malformed("unknown sort");
         }
         String from = " from tasks t join users u on u.id = t.initiator_id" + where;
-        long total = jdbc.sql("select count(*)" + from).params(p).query(Long.class).single();
+        // No exact count over big lists (PR8, docs/performance.md): count at most max(COUNT_CAP, offset + size + 1) rows. Below the
+        // cap the number is exact; at the cap it is a lower bound ("at least"), and there is always a next page.
+        long cap = Math.max(COUNT_CAP, (long) page * size + size + 1);
+        long total = jdbc.sql("select count(*) from (select 1" + from + " limit :cap) c").params(p).param("cap", cap).query(Long.class).single();
+        boolean exact = total < cap;
         List<Task> items = new ArrayList<>(jdbc.sql(TaskRepository.SELECT + where + " order by " + order + ", t.id limit :limit offset :offset")
                 .params(p).param("limit", size).param("offset", (long) page * size)
                 .query(TaskRepository::map).list());
-        return new TaskDtos.TaskPage(items.stream().map(t -> TaskController.view(t, List.of())).toList(), page, size, total,
+        return new TaskDtos.TaskPage(items.stream().map(t -> TaskController.view(t, List.of())).toList(), page, size, total, exact,
                 (int) ((total + size - 1) / size));
     }
 }

@@ -1,6 +1,7 @@
 package dev.exchangehub.app.operator.internal;
 
 import dev.exchangehub.app.common.ApiException;
+import dev.exchangehub.app.common.StartupFailure;
 import dev.exchangehub.app.dispatch.IntegrationHealth;
 import dev.exchangehub.app.dispatch.IntegrationStatus;
 import dev.exchangehub.app.identity.CurrentUser;
@@ -27,9 +28,12 @@ class OperatorTaskController {
     private final Tasks tasks;
     private final TaskCard card;
     private final IntegrationHealth integration;
+    private final StartupFailure startupFailure;
     private final SignatureRejections rejections;
 
-    OperatorTaskController(Tasks tasks, TaskCard card, IntegrationHealth integration, SignatureRejections rejections) {
+    OperatorTaskController(Tasks tasks, TaskCard card, IntegrationHealth integration, SignatureRejections rejections,
+                           StartupFailure startupFailure) {
+        this.startupFailure = startupFailure;
         this.tasks = tasks;
         this.card = card;
         this.integration = integration;
@@ -39,7 +43,7 @@ class OperatorTaskController {
     /** One shared alarm instead of one per task while the external system rejects our client token (H11). */
     @GetMapping("/integration-status")
     IntegrationStatusView integrationStatus() {
-        return new IntegrationStatusView(integration.status(), rejections.snapshot());
+        return new IntegrationStatusView(integration.status(), rejections.snapshot(), startupFailure.message());
     }
 
     /**
@@ -48,7 +52,7 @@ class OperatorTaskController {
      * and neither of the two has to know the other. Flat JSON: the token fields stay where they were.
      */
     record IntegrationStatusView(@com.fasterxml.jackson.annotation.JsonUnwrapped IntegrationStatus token,
-                                 SignatureRejections.Snapshot inboundSignatureRejections) { }
+                                 SignatureRejections.Snapshot inboundSignatureRejections, String demoSeedFailure) { }
 
     @GetMapping("/tasks/{taskId}")
     Map<String, Object> details(Authentication auth, @PathVariable UUID taskId) {

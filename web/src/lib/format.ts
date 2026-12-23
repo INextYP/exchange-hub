@@ -7,6 +7,13 @@ export function fmtDate(iso?: string | null): string {
   return d.toLocaleString("ru-RU");
 }
 
+export function fmtTime(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+}
+
 export function fmtAge(iso: string, now: number = Date.now()): string {
   const min = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
   if (min < 1) return "меньше минуты";

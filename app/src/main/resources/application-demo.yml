@@ -4,3 +4,4 @@ exchange-hub:
     seed-demo-users: true
   demo:
     enabled: true
+    seed-tasks: ${DEMO_SEED_TASKS:5000}   # spec §11; 0 switches the seed off

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
  * Switch off with {@code exchange-hub.identity.seed-demo-users=false}.
  */
 @Component
+@org.springframework.core.annotation.Order(0) // before the demo data seeder, which needs these users
 @ConditionalOnProperty(name = "exchange-hub.identity.seed-demo-users", havingValue = "true")
 class DemoUserSeeder implements ApplicationRunner {
 

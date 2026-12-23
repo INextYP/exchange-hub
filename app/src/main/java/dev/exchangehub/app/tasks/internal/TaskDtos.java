@@ -24,7 +24,7 @@ final class TaskDtos {
 
     record CreateTaskResponse(TaskView task, boolean replayed, List<SimilarTaskHint> similar) { }
 
-    record TaskPage(List<TaskView> items, int page, int size, long totalElements, int totalPages) { }
+    record TaskPage(List<TaskView> items, int page, int size, long totalElements, boolean totalExact, int totalPages) { }
 
     record AcknowledgeRequest(Long expectedVersion) { }
 }

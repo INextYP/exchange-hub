@@ -30,7 +30,7 @@ class ProblemExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Map<String, Object>> api(ApiException e, HttpServletRequest req) {
-        return Problems.response(e.status(), e.code(), e.getMessage(), req.getRequestURI(), e.errors());
+        return Problems.response(e, req.getRequestURI());
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})

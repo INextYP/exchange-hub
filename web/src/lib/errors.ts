@@ -6,6 +6,8 @@ export function actionErrorText(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 409) {
       if (e.code === "ATTEMPT_IN_FLIGHT") return "Попытка уже идёт: дождитесь её исхода и обновите карточку";
+      if (e.code === "RECONCILIATION_RUNNING") return "Сверка уже идёт — дождитесь её завершения, страница обновится сама";
+      if (e.code === "DEMO_SEED_RUNNING") return "Демонстрационные данные ещё загружаются. Повторите, когда загрузка закончится";
       if (e.code === "ALREADY_RESOLVED") return "Уже разобрано: обновите страницу";
       return STALE_TEXT;
     }

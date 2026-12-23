@@ -445,32 +445,43 @@ paths:
       tags: [reconciliation]
       operationId: startReconciliation
       x-roles: [OPERATOR]
+      summary: Starts a reconciliation in the background (H30)
+      description: |
+        Answers at once with the new run in status `RUNNING`; the comparison (scope per spec §8, batches of 500, at most 10000 tasks) runs in a
+        background job. The client polls `GET /api/reconciliation/runs/latest` until `lastCompleted` is the started run (the items are there) or `currentAttempt` is that run with status `FAILED`
+        (`failure` says why, for example the external system is unavailable; nothing was compared). Only one run exists at a time, across
+        all application instances: while one is `RUNNING` a start answers 409 `RECONCILIATION_RUNNING` and creates nothing.
       responses:
-        '201':
-          description: Reconciliation completed synchronously (scope per spec §8, batches of 500, at most 10000 tasks).
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ReconciliationRun' }
-        '403': { $ref: '#/components/responses/Problem' }
-        '503':
-          description: External system unavailable — nothing compared.
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-  /api/reconciliation/runs/latest:
-    get:
-      tags: [reconciliation]
-      operationId: getLatestReconciliation
-      x-roles: [OPERATOR, SUPERVISOR]
-      responses:
-        '200':
-          description: Latest run with its items.
+        '202':
+          description: "The run is started (status RUNNING, no items yet)."
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReconciliationRun' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: "`RECONCILIATION_RUNNING` (a run is going; `runId`, `startedAt` and `startedBy` describe it when it is known) or `DEMO_SEED_RUNNING` (the demo data is still being loaded; a comparison now would report false discrepancies, try again when `/actuator/health` is UP)."
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ReconciliationRunningProblem' }
+  /api/reconciliation/runs/latest:
+    get:
+      tags: [reconciliation]
+      operationId: getLatestReconciliation
+      x-roles: [OPERATOR, SUPERVISOR]
+      summary: The last completed reconciliation and the newer attempt, if any (H31)
+      description: |
+        Always 200. `lastCompleted` is the last run with status `COMPLETED` together with its items: open discrepancies never disappear
+        because a later run is going or failed. `currentAttempt` describes a run started after it that has not completed (`RUNNING` or
+        `FAILED` with the reason); it is null when the newest run is the completed one. Both are null before the first run.
+      responses:
+        '200':
+          description: "State of the reconciliation screen."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReconciliationState' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
   /api/reconciliation/items/{itemId}/actions:
     post:
       tags: [reconciliation]
@@ -763,7 +774,7 @@ components:
           description: |
             Machine-readable code. 400: MALFORMED_REQUEST. 401: UNAUTHENTICATED, BAD_CREDENTIALS, INVALID_SIGNATURE.
             403: FORBIDDEN (role), CSRF_TOKEN_INVALID (missing or stale CSRF token; the client fetches /api/auth/csrf and retries). 404: NOT_FOUND, DEMO_DISABLED. 405: METHOD_NOT_ALLOWED. 406: NOT_ACCEPTABLE. 415: UNSUPPORTED_MEDIA_TYPE. 409: STALE_VERSION, INVALID_TRANSITION, ATTEMPT_IN_FLIGHT,
-            RECONCILIATION_STALE, ALREADY_RESOLVED, REPROCESS_NOT_ALLOWED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
+            RECONCILIATION_STALE, RECONCILIATION_RUNNING (a run is in progress; extra fields `runId`, `startedAt`, `startedBy`), DEMO_SEED_RUNNING, ALREADY_RESOLVED, REPROCESS_NOT_ALLOWED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
             KEEP_CLOSED_NOT_ALLOWED. 503: EXTERNAL_UNAVAILABLE, INBOUND_STORE_FAILED.
         errors:
           type: array
@@ -782,6 +793,7 @@ components:
         username: { type: string }
         displayName: { type: string }
         role: { $ref: '#/components/schemas/Role' }
+        systemNotice: { type: [string, 'null'], description: "Set when the demo data could not be loaded at start-up: why, and how to recover. Shown to every role, so that an empty list is explained (H29, H30). Null otherwise." }
     OperationType:
       type: string
       enum: [ISSUE_CERTIFICATE, UPDATE_ADDRESS, CLOSE_CONTRACT]
@@ -872,13 +884,19 @@ components:
               text: { type: string }
     TaskPage:
       type: object
-      required: [items, page, size, totalElements, totalPages]
+      required: [items, page, size, totalElements, totalExact, totalPages]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/TaskView' } }
         page: { type: integer }
         size: { type: integer }
-        totalElements: { type: integer, format: int64 }
-        totalPages: { type: integer }
+        totalElements:
+          type: integer
+          format: int64
+          description: "Number of matching tasks, counted only up to max(1000, offset + size + 1) (no exact count over big registries, PR8). Exact when `totalExact` is true, otherwise a lower bound: there are at least this many."
+        totalExact:
+          type: boolean
+          description: "false when the count stopped at the cap: `totalElements` is a lower bound and `totalPages` always contains at least one page after the current one"
+        totalPages: { type: integer, description: "ceil(totalElements / size)" }
     Attempt:
       type: object
       required: [attemptId, kind, startedAt, outcome]
@@ -948,6 +966,7 @@ components:
             total: { type: integer, format: int64, minimum: 0 }
             lastAt: { type: [string, 'null'], format: date-time }
             lastReason: { type: [string, 'null'], enum: [signature, window, missing, null] }
+        demoSeedFailure: { type: [string, 'null'], description: "Demo profile only: why the demo seed failed and how to recover; null when it did not fail. Shown in the integration banner so that an empty registry is explained (H29)." }
     AuditPage:
       type: object
       required: [items, page, size, totalElements, totalPages]
@@ -1055,15 +1074,51 @@ components:
         resolvedAt: { type: [string, 'null'], format: date-time }
     ReconciliationRun:
       type: object
-      required: [id, startedAt, startedBy, checked, items]
+      description: "A COMPLETED run (the result of GET latest and the answer of the start, where it is RUNNING and has no items)."
+      required: [id, status, startedAt, startedBy, checked, items]
       properties:
         id: { type: string, format: uuid }
+        status:
+          $ref: '#/components/schemas/ReconciliationRunStatus'
+        failure: { type: [string, 'null'], description: "Why the run failed (status FAILED only)." }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
         startedBy: { type: string }
         checked: { type: integer }
         matched: { type: integer }
         items: { type: array, items: { $ref: '#/components/schemas/ReconciliationItem' } }
+    ReconciliationRunningProblem:
+      description: "Problem of the 409 on start. The run fields are optional: in the short window between taking the guard and storing the run they are not known yet."
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            runId: { type: string, format: uuid }
+            startedAt: { type: string, format: date-time }
+            startedBy: { type: string }
+    ReconciliationRunStatus:
+      type: string
+      enum: [RUNNING, COMPLETED, FAILED]
+      description: "RUNNING: `finishedAt` is null. COMPLETED: compared, the items are the findings. FAILED: nothing was compared, `failure` says why (the external system was unavailable, or `процесс перезапущен` when the process died during the run)."
+    ReconciliationAttempt:
+      type: object
+      description: A run newer than the last completed one that did not complete.
+      required: [id, status, startedAt, startedBy]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [RUNNING, FAILED] }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        startedBy: { type: string }
+        failure: { type: [string, 'null'] }
+    ReconciliationState:
+      type: object
+      required: [lastCompleted, currentAttempt]
+      properties:
+        lastCompleted:
+          oneOf: [ { $ref: '#/components/schemas/ReconciliationRun' }, { type: 'null' } ]
+        currentAttempt:
+          oneOf: [ { $ref: '#/components/schemas/ReconciliationAttempt' }, { type: 'null' } ]
     CompletionReport:
       type: object
       required: [from, to, completedTotal, byOperationType, closedManuallyUnconfirmed, items]

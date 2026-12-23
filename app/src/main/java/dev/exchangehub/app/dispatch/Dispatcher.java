@@ -2,6 +2,7 @@ package dev.exchangehub.app.dispatch;
 
 import dev.exchangehub.app.common.IdGenerator;
 import dev.exchangehub.app.common.RandomSource;
+import dev.exchangehub.app.common.WorkGate;
 import dev.exchangehub.app.tasks.ExternalMessage;
 import dev.exchangehub.app.tasks.ExternalMessages;
 import dev.exchangehub.app.tasks.ExternalVerdict;
@@ -54,10 +55,12 @@ public class Dispatcher {
     private final RandomSource random;
     private final IdGenerator ids;
     private final TransactionTemplate tx;
+    private final WorkGate gate;
 
     Dispatcher(OutboxRepository outbox, AttemptRepository attempts, EmulatorClient client, Tasks tasks, TaskStateMachine machine,
                ExternalMessages messages, DispatchProperties props, DispatchFaultInjector faults, Clock clock,
-               RandomSource random, IdGenerator ids, PlatformTransactionManager txManager) {
+               RandomSource random, IdGenerator ids, PlatformTransactionManager txManager, WorkGate gate) {
+        this.gate = gate;
         this.outbox = outbox;
         this.attempts = attempts;
         this.client = client;
@@ -100,6 +103,9 @@ public class Dispatcher {
      * @return number of outbox records processed in this pass
      */
     public int runOnce() {
+        if (!gate.isOpen()) {
+            return 0; // the demo seed is still writing: nothing is claimed, not even the attention flags
+        }
         String workerId = "w-" + ids.next().toString().substring(0, 8);
         raiseDueAttention();
         int processed = 0;

@@ -142,8 +142,8 @@ jobs:
           curl -fsS -c "$jar" -b "$jar" -H "X-XSRF-TOKEN: $token" -H 'Content-Type: application/json' \
             -d '{"username":"initiator1","password":"demo-initiator1"}' http://localhost:8080/api/auth/login
           curl -fsS -b "$jar" http://localhost:8080/api/auth/me | grep -q '"initiator1"'
-          docker compose logs app | grep -q 'DEMO MODE'
-          docker compose logs emulator | grep -q 'DEMO MODE'
+          docker compose logs app | grep 'DEMO MODE' > /dev/null   # not -q: grep -q exits early, docker gets SIGPIPE (255) under pipefail once the logs are long (PR8 seed)
+          docker compose logs emulator | grep 'DEMO MODE' > /dev/null
       - uses: actions/setup-node@v4
         with:
           node-version: 24
