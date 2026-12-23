@@ -223,8 +223,12 @@ public class Dispatcher {
         Integer http = result instanceof CallResult.Response r ? r.status() : null;
 
         if (!outbox.lockOwned(c.task().id(), c.row().id(), c.workerId(), c.version())) {
-            // someone else took the record over or it was cancelled: the outcome is history, the state is not touched
-            attempts.finish(c.attemptId(), now, "LEASE_LOST", http, "LEASE_LOST", describe(result), null);
+            // the record is gone; the outcome is history, the state is not touched. If the task became final meanwhile (a
+            // pushed result or a manual close cancelled the record while the call was open), say so: the attempt is closed
+            // by the task's end, nobody took it over (S-D03-2). Otherwise another worker took the record over: LEASE_LOST.
+            boolean taskEnded = task.state().isFinal() || task.state() == TaskState.CLOSED_MANUALLY;
+            attempts.finish(c.attemptId(), now, taskEnded ? "DISCARDED_TASK_FINAL" : "LEASE_LOST", http,
+                    taskEnded ? null : "LEASE_LOST", describe(result), null);
             return;
         }
         boolean fits = c.row().kind() == OutboxRow.Kind.SUBMIT
