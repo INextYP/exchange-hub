@@ -19,7 +19,8 @@ class DemoSeedHealthIndicatorTest {
     @Test
     void aFailedSeedIsDegradedNotDown() {
         DemoSeedHealthIndicator h = new DemoSeedHealthIndicator();
-        h.failed();
+        h.failed("boom", "restart");
         assertThat(h.health().getStatus().getCode()).isEqualTo("DEGRADED");
+        assertThat(h.health().getDetails()).containsEntry("reason", "boom").containsEntry("recovery", "restart");
     }
 }

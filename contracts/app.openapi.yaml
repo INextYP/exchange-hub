@@ -954,6 +954,7 @@ components:
             total: { type: integer, format: int64, minimum: 0 }
             lastAt: { type: [string, 'null'], format: date-time }
             lastReason: { type: [string, 'null'], enum: [signature, window, missing, null] }
+        demoSeedFailure: { type: [string, 'null'], description: "Demo profile only: why the demo seed failed and how to recover; null when it did not fail. Shown in the integration banner so that an empty registry is explained (H29)." }
     AuditPage:
       type: object
       required: [items, page, size, totalElements, totalPages]

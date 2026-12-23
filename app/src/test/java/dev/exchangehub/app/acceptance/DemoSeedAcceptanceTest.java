@@ -187,6 +187,25 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
+    void sSeed10_aFailedSeedIsVisibleInHealthAndInTheBannerAndTheDispatcherGateIsOpen() {
+        // H29: the emulator admin endpoint is unreachable -> nothing is written, the reason is where a reviewer looks
+        system.restartApp(Map.of("spring.profiles.active", "test,demo", "exchange-hub.demo.enabled", "true",
+                "exchange-hub.demo.seed-tasks", "300", "exchange-hub.emulator.base-url", "http://localhost:9"));
+        assertThat(app("select count(*) from tasks")).isZero();
+        assertThat(system.app().getBean(dev.exchangehub.app.dispatch.DispatchGate.class).isOpen()).isTrue();
+
+        Api.Res h = Api.anonymous().get("/actuator/health");
+        assertThat(h.status()).as("the stack still comes up: %s", h).isEqualTo(200);
+        assertThat(h.at("/components/demoSeed/status").asString()).isEqualTo("DEGRADED");
+        assertThat(h.at("/components/demoSeed/details/reason").asString()).contains("nothing was written");
+        assertThat(h.at("/components/demoSeed/details/recovery").asString()).isNotBlank();
+
+        Api.Res s = Api.as("supervisor1").get("/api/operator/integration-status");
+        assertThat(s.status()).as("%s", s).isEqualTo(200);
+        assertThat(s.at("/demoSeedFailure").asString()).contains("nothing was written");
+    }
+
+    @Test
     void sSeed6_theDispatcherClaimsNothingWhileTheGateIsClosedAndWorksAfterRelease() {
         // H29, review PR8 #5030728438: the seed closes the gate and opens it when it is done; closed, the real dispatcher claims nothing
         startSeeded(1000);

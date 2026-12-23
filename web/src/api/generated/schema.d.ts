@@ -746,6 +746,8 @@ export interface components {
                 /** @enum {string|null} */
                 lastReason?: "signature" | "window" | "missing" | null;
             };
+            /** @description Demo profile only: why the demo seed failed and how to recover; null when it did not fail. Shown in the integration banner so that an empty registry is explained (H29). */
+            demoSeedFailure?: string | null;
         };
         AuditPage: {
             items: components["schemas"]["AuditEntry"][];

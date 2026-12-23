@@ -59,3 +59,15 @@ describe("D07 integration banner", () => {
     expect(screen.queryByTestId("signature-history")).toBeNull();
   });
 });
+
+describe("H29 demo seed failure", () => {
+  it("explains an empty registry: the banner carries the reason and the way out", async () => {
+    vi.mocked(api.getIntegrationStatus).mockResolvedValue({
+      clientTokenRejected: false,
+      waitingTasks: 0,
+      demoSeedFailure: "emulator is down. Reset both databases and start again.",
+    } as never);
+    mount("SUPERVISOR");
+    expect(await screen.findByTestId("demo-seed-failure")).toHaveTextContent("Засев демо-данных не удался: emulator is down.");
+  });
+});

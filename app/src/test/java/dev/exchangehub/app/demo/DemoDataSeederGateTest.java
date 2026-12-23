@@ -39,6 +39,7 @@ class DemoDataSeederGateTest {
         s.run(null);
         assertThat(gate.isOpen()).isTrue();
         assertThat(health.health().getStatus().getCode()).isEqualTo("DEGRADED");
+        assertThat(gate.seedFailure()).contains("database is gone");
     }
 
     @Test

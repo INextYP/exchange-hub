@@ -12,6 +12,17 @@ import org.springframework.stereotype.Component;
 public class DispatchGate {
 
     private volatile boolean open = true;
+    private volatile String seedFailure;
+
+    /** The demo seed failed: the reason (and how to recover) is shown in the integration status of the operator UI. */
+    public void fail(String reasonAndRecovery) {
+        seedFailure = reasonAndRecovery;
+    }
+
+    /** @return null unless the demo seed failed */
+    public String seedFailure() {
+        return seedFailure;
+    }
 
     /** From now on {@link Dispatcher#runOnce()} claims nothing until {@link #release()}. */
     public void close() {

@@ -74,16 +74,23 @@ class DemoDataSeeder implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         try {
             if (seed()) {
-                health.done();
-            } else {
-                health.failed();
+                health.done(); // a failed seed has already reported its reason in failed(...)
             }
         } catch (RuntimeException e) {
             LOG.error("Demo seed failed unexpectedly: {}", e.toString());
-            health.failed();
+            failed("unexpected error: " + e, false);
         } finally {
             gate.release(); // done, skipped or failed: the dispatcher may go on
         }
+    }
+
+    /** Reports a failed seed where a reviewer looks: the health component and the integration banner (dispatch gate), not only the log. */
+    private boolean failed(String reason, boolean partial) {
+        String recovery = partial ? "Reset both databases and start again, or send the missing in-flight operations to the emulator POST /api/v1/admin/seed."
+                : "Fix the cause and restart the application (an untouched database is seeded again), or drop the databases and start again.";
+        gate.fail(reason + " " + recovery);
+        health.failed(reason, recovery);
+        return false;
     }
 
     /** @return false when the seed failed or is incomplete; a skip is not a failure */
@@ -121,7 +128,7 @@ class DemoDataSeeder implements ApplicationRunner {
             // the app database is untouched (one transaction); the emulator may already have the executed operations, which is
             // harmless: the keys are fixed and the next start writes the same content
             LOG.error("Demo seed failed, nothing was written to the app database, the next start tries again: {}", e.toString());
-            return false;
+            return failed("nothing was written to the app database: " + e, false);
         }
         RuntimeException last = null;
         for (int attempt = 1; attempt <= 3; attempt++) { // idempotent in the emulator (existing keys are ignored)
@@ -138,7 +145,7 @@ class DemoDataSeeder implements ApplicationRunner {
                     + "Those tasks will show up as missing externally in a reconciliation. Recovery: drop both databases and start again, "
                     + "or fix the emulator and send them once more through its POST /api/v1/admin/seed (existing keys are ignored).",
                     plan.tasks, inFlight.size(), last.toString());
-            return false;
+            return failed("the app database has " + plan.tasks + " tasks, but the emulator did not receive " + inFlight.size() + " in-flight operations: " + last, true);
         }
         LOG.info("Demo seed: {} tasks, {} rows in the app database, {} operations in the emulator, {} ms (emulator part {} ms before the app rows)", plan.tasks, rows,
                 ops.size(), (System.nanoTime() - started) / 1_000_000, emulatorMs);
