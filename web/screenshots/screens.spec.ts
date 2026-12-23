@@ -75,7 +75,8 @@ test("screenshots of the 12 screens", async ({ browser, playwright, baseURL }) =
     await expect(opPage.getByTestId("operation-key")).toBeVisible();
     await expect(opPage.getByText("Выполнено").first()).toBeVisible({ timeout: 90_000 });
     // the submit answer is lost: wait until the attempt is no longer in flight (read timeout), so its outcome is on the shot
-    await expect(opPage.getByRole("cell", { name: "IN_FLIGHT" })).toHaveCount(0, { timeout: 60_000 });
+    // the outcome cell shows the Russian name with the code in small text, so match the code as a substring (H28)
+    await expect(opPage.getByRole("cell", { name: /IN_FLIGHT/ })).toHaveCount(0, { timeout: 60_000 });
     await shot(opPage, "06-operator-card");
 
     // 07 Карантин: an unparseable message, answered 2xx and kept for the operator (D05)
@@ -88,7 +89,9 @@ test("screenshots of the 12 screens", async ({ browser, playwright, baseURL }) =
     // 05 Очередь проблем, 08 Сверка, 09 Реестр, 12 Демо-сценарии
     await opPage.goto("/operator/queue");
     await shot(opPage, "05-problem-queue");
-    expect((await op.post("/api/reconciliation/runs", {})).status()).toBe(201);
+    // H30: a reconciliation is a background run (202); the shot waits until it has completed
+    expect((await op.post("/api/reconciliation/runs", {})).status()).toBe(202);
+    await expect.poll(async () => (await (await op.get("/api/reconciliation/runs/latest")).json()).currentAttempt, { timeout: 120_000 }).toBeNull();
     await opPage.goto("/reconciliation");
     await shot(opPage, "08-reconciliation");
     await opPage.goto("/registry");
