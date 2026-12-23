@@ -68,5 +68,6 @@ if [ "$DURATION" = "0" ]; then
   sleep "${HOLD:-900}"
   exit 0
 fi
-node "$ROOT/scripts/load/load.mjs" --app "http://localhost:$APP_PORT" --emulator "http://localhost:$EMU_PORT" \
-  --duration "$DURATION" --warmup "$WARMUP" --label "$LABEL" --out "$ROOT/build/load-$SEED.json"
+cd "$ROOT"   # the result keeps the relative path build/load-N.json (no local path in committed results)
+node scripts/load/load.mjs --app "http://localhost:$APP_PORT" --emulator "http://localhost:$EMU_PORT" \
+  --duration "$DURATION" --warmup "$WARMUP" --label "$LABEL" --out "build/load-$SEED.json"

@@ -45,6 +45,11 @@ public final class TestFaults {
             return pauseAt(Point.IN_CLAIM);
         }
 
+        /** Block the dispatcher after the HTTP call returned, before its outcome is recorded (no locks held) — S-D03-2. */
+        public CountDownLatch pauseAfterCall() {
+            return pauseAt(Point.AFTER_CALL);
+        }
+
         private CountDownLatch pauseAt(Point point) {
             pausedSignal = new CountDownLatch(1);
             pauseLatch = new CountDownLatch(1);

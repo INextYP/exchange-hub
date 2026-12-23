@@ -10,7 +10,7 @@
     "supervisors": 3,
     "thinkMs": 3000,
     "pollMs": 4000,
-    "out": "C:/Users/alexandr.krivobokov/Desktop/exchange-hub/.worktrees/load/build/load-5000.json",
+    "out": "build/load-5000.json",
     "label": "5000 tasks, indexes"
   },
   "label": "5000 tasks, indexes",

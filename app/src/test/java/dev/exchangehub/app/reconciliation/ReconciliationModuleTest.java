@@ -82,9 +82,11 @@ class ReconciliationModuleTest {
         UUID other = UUID.randomUUID();
         system.appExecute("insert into reconciliation_run (id, started_at, started_by) values ('" + other + "', '2026-12-21T09:00:00Z', 'operator2')");
         var db = system.appDb();
-        try (java.sql.Connection c = java.sql.DriverManager.getConnection(db.url(), db.user(), db.password());
-             var st = c.createStatement()) {
+        java.sql.Connection c = java.sql.DriverManager.getConnection(db.url(), db.user(), db.password());
+        try (var st = c.createStatement()) {
             st.execute("select pg_advisory_lock(" + Reconciliations.LOCK_KEY + ")"); // "the other instance" is alive: it holds the lock
+            String pid;
+            try (var rs = st.executeQuery("select pg_backend_pid()")) { rs.next(); pid = rs.getString(1); }
 
             assertThatThrownBy(() -> service.start("operator1")).isInstanceOfSatisfying(ApiException.class, e -> {
                 assertThat(e.status().value()).isEqualTo(409);
@@ -93,6 +95,15 @@ class ReconciliationModuleTest {
             });
             assertThat(system.appCount("select count(*) from reconciliation_run")).isEqualTo(1);
             assertThat(system.reconciliationJobs.queued()).isZero();
+            // "the other instance" dies. Closing a JDBC connection does not wait for the server to end the session, so the
+            // lock could still be held for a moment (CI flake, final pass of PR9): end the backend and wait for it to be gone
+            assertThat(system.appStrings("select pg_terminate_backend(" + pid + ", 10000)")).containsExactly("t");
+        } finally {
+            try {
+                c.close();
+            } catch (java.sql.SQLException alreadyEnded) {
+                // the backend was ended above: the driver reports that it could not close the connection cleanly
+            }
         }
         // its session is gone, so is its lock: the row it left is an interrupted run and the new start goes through
         ReconciliationViews.Run started = service.start("operator1");

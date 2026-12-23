@@ -155,7 +155,9 @@ export function RegistryPage() {
                 <Link to={`/operator/tasks/${t.id}`}>{t.reference}</Link> <DemoMarker task={t} compact />
               </td>
               <td>
-                <span className={`badge badge-${t.userStatus.tone}`}>{STATE_LABELS[t.state]}</span>
+                <span className={`badge badge-${t.userStatus.tone}`} title={t.state}>
+                  {STATE_LABELS[t.state]}
+                </span>
               </td>
               <td>
                 {t.attentionRequired && <span className="chip chip-warn">внимание</span>}

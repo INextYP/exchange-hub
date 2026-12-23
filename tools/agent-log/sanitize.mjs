@@ -41,9 +41,16 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [] } 
     (m, h, sep, val) => (val.startsWith('<REDACTED') ? m : `${h}${sep}<REDACTED:cookie>`));
   add('session-cookie', /\b(JSESSIONID|SESSION|XSRF-TOKEN)=([A-Za-z0-9%._-]{16,})/g, (_m, n) => `${n}=<REDACTED:cookie>`);
   add('env-secret', /\b([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|HMAC_KEY)[A-Z0-9_]*)(\s*[=:]\s*)(["']?)([^\s"'&,;)}]{6,})/g,
-    (m, name, sep, q, val) => (/^(<REDACTED|\$\{|\$[A-Z_]|change-?me|example|xxx)/i.test(val) ? m : `${name}${sep}${q}<REDACTED:secret>`));
+    // a leading JSON escape (\n) appears when the encoded JSONL is re-scanned after the decoded value was redacted
+    (m, name, sep, q, val) => (/^(\\[nrt])*(<REDACTED|\$\{|\$[A-Z_]|change-?me|example|xxx)/i.test(val) ? m : `${name}${sep}${q}<REDACTED:secret>`));
   add('email', /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/g,
-    (m) => (ALLOWED_EMAIL_DOMAINS.some((d) => m.toLowerCase().endsWith('@' + d) || m.toLowerCase().endsWith('.' + d)) ? m : '<REDACTED:email>'));
+    (m) => {
+      // a Java annotation such as x@org.springframework.context.annotation.Profile is not an address: its last part is a
+      // mixed-case class name, never a top-level domain
+      const tld = m.slice(m.lastIndexOf('.') + 1);
+      if (/[A-Z]/.test(tld) && /[a-z]/.test(tld)) return m;
+      return ALLOWED_EMAIL_DOMAINS.some((d) => m.toLowerCase().endsWith('@' + d) || m.toLowerCase().endsWith('.' + d)) ? m : '<REDACTED:email>';
+    });
 
   if (identity.home) {
     const rest = identity.home.replace(/^[A-Za-z]:[\\/]/, '').split(/[\\/]/).filter(Boolean);
@@ -60,9 +67,19 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [] } 
       add('home-path', new RegExp(escapeRe(v), 'gi'), () => '<HOME>');
     }
   }
+  // H33: any home directory, not only this machine's spelling of it — 8.3 short names (ALEXAN~1.KRI), other users,
+  // the encoded project directory — so the archive passes the same patterns as tools/ci/no-local-paths.mjs
+  add('home-path', /[A-Za-z]:(?:\\+|\/+)Users(?:\\+|\/+)[^\\/"'`\s<>]*/gi, () => '<HOME>');
+  add('home-path', /(?<![A-Za-z0-9])\/[a-z]\/Users\/[^\\/"'`\s<>]*/gi, () => '<HOME>'); // Git Bash: forward slashes only
+  add('home-path', /(?:\\)+Users(?:\\)+[^\\/"'`\s<>]*/gi, () => '<HOME>');
+  add('home-path', /\b[A-Za-z]--Users-/g, () => '<HOME-ENC>-');
   if (identity.username && identity.username.length >= 3) {
     const u = identity.username;
     for (const v of new Set([u, u.replace(/[^A-Za-z0-9]/g, '-')])) add('username', new RegExp(escapeRe(v), 'gi'), () => '<USER>');
+    // the parts of a dotted name (a surname) alone, e.g. when a tool wrapped the name across two lines
+    for (const part of u.split(/[^A-Za-z0-9]+/).filter((x) => x.length >= 5)) {
+      add('username', new RegExp(`\\b${escapeRe(part)}\\b`, 'gi'), () => '<USER>');
+    }
   }
   if (identity.hostname && identity.hostname.length >= 4) {
     add('hostname', new RegExp(`\\b${escapeRe(identity.hostname)}\\b`, 'gi'), () => '<HOST>');

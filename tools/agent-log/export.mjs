@@ -10,6 +10,7 @@ import { gitHead, gitRemoteUrl, isoLocal, readJson } from './lib.mjs';
 import { collect } from './registry.mjs';
 import { stripStats } from './analyze.mjs';
 import { createSanitizer, defaultIdentity } from './sanitize.mjs';
+import { patterns as localPathPatterns, scanFiles } from '../ci/no-local-paths.mjs';
 import { createZip } from './zip.mjs';
 
 const SECRET_NAME = /(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|HMAC|PRIVATE_KEY|COOKIE)/i;
@@ -145,4 +146,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
   console.log('residual check: clean');
+  // H33: the same patterns as the CI check of tracked files, plus this machine's user and host names
+  const id = defaultIdentity();
+  const textEntries = r.entries.filter((e) => !/\.(png|zip)$/i.test(e.name))
+    .map((e) => ({ name: e.name, text: Buffer.isBuffer(e.data) ? e.data.toString('utf8') : String(e.data) }));
+  const leaks = scanFiles(textEntries, localPathPatterns({ username: id.username, hostname: id.hostname }));
+  if (leaks.length) {
+    for (const l of leaks.slice(0, 50)) console.error(`${l.file}:${l.line} → ${l.pattern}`);
+    console.error(`LOCAL PATHS OR MACHINE NAMES IN THE ARCHIVE: ${leaks.length}`);
+    process.exit(1);
+  }
+  console.log('local path check: clean');
 }

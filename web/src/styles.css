@@ -75,3 +75,7 @@ button.link { border: 0; background: none; color: var(--primary); padding: 0; te
 .scenario-result { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 4px; }
 .chip-demo { background: #dcd2f5; }
 fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; display: contents; }
+
+.code-small { font-family: ui-monospace, Consolas, monospace; font-size: 0.72em; color: var(--muted, #6b7280); }
+.label-pair { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; }
+.label-pair > .label { color: var(--muted, #6b7280); font-size: 0.9em; }

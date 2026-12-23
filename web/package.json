@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
-    "generate:api": "openapi-typescript ../contracts/app.openapi.yaml -o src/api/generated/schema.d.ts"
+    "generate:api": "openapi-typescript ../contracts/app.openapi.yaml -o src/api/generated/schema.d.ts",
+    "screenshots": "playwright test -c playwright.screens.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.80.7",

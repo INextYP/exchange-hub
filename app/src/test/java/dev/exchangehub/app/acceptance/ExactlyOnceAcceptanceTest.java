@@ -38,6 +38,35 @@ class ExactlyOnceAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
+    void sD03_2_aResultThatArrivesWhileTheSubmitIsOpenClosesTheAttemptWithAnOutcome() throws Exception {
+        // Review of the screenshots: the task was COMPLETED by the pushed result while its submit attempt still showed
+        // IN_FLIGHT. The attempt must get an outcome once its call returns, not stay open forever, and nothing is re-sent.
+        UUID id = createTask("CONTRACT-001");
+        java.util.concurrent.CountDownLatch paused = system.dispatchFaults.pauseAfterCall();
+        java.util.concurrent.CompletableFuture<Integer> dispatch = java.util.concurrent.CompletableFuture.supplyAsync(system::dispatchOnly);
+        assertThat(paused.await(10, java.util.concurrent.TimeUnit.SECONDS)).as("the submit reached the emulator").isTrue();
+
+        system.emulatorWorkersOnce(); // the emulator executes and pushes PROGRESS and RESULT while the attempt is still open
+        assertThat(state(id)).isEqualTo("COMPLETED");
+        assertThat(list(details(id).at("/attempts")).get(0).get("outcome").asString()).as("still open at this moment").isEqualTo("IN_FLIGHT");
+
+        system.dispatchFaults.release();
+        dispatch.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        List<JsonNode> attempts = list(details(id).at("/attempts"));
+        assertThat(attempts).as("attempts: %s", attempts).hasSize(1);
+        assertThat(attempts.get(0).get("outcome").asString()).as("closed with an outcome: the task was already final")
+                .isEqualTo("DISCARDED_TASK_FINAL");
+        assertThat(attempts.get(0).get("finishedAt").isNull()).isFalse();
+
+        system.clock.advance(Duration.ofMinutes(10));
+        system.dispatchOnly();
+        assertThat(list(details(id).at("/attempts"))).as("no status check and no re-send after that").hasSize(1);
+        assertThat(state(id)).isEqualTo("COMPLETED");
+        assertThat(emulator.submissions(id)).isEqualTo(1);
+        assertThat(emulator.executionCount(id)).isEqualTo(1);
+    }
+
+    @Test
     void sD04_1_everyAttemptHasItsOwnAttemptIdAndOperationKeyIsStable() {
         setFaults("loseResponseNext", 1);
         UUID id = createTask("CONTRACT-001");

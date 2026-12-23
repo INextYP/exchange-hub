@@ -1,6 +1,6 @@
 {
   "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
-  "green": 108,
+  "green": 109,
   "tests": [
     "AccessControlAcceptanceTest.sSec14_supervisorCannotReadOperatorOnlyRoutes",
     "AccessControlAcceptanceTest.sSec1_initiatorCannotSeeSomeoneElsesTask",
@@ -49,6 +49,7 @@
     "EmulatorAcceptanceTest.sD08_3_emulatorApisRejectMissingOrWrongTokensWithTheirOwnProblemCode",
     "EmulatorAcceptanceTest.sD08_4_statsShowNoDoubleExecutions",
     "ExactlyOnceAcceptanceTest.sD03_1_lostResponseIsResolvedByStatusCheckAndExecutesOnce",
+    "ExactlyOnceAcceptanceTest.sD03_2_aResultThatArrivesWhileTheSubmitIsOpenClosesTheAttemptWithAnOutcome",
     "ExactlyOnceAcceptanceTest.sD04_1_everyAttemptHasItsOwnAttemptIdAndOperationKeyIsStable",
     "IdempotencyAcceptanceTest.sConc1_twentyParallelRequestsWithOneKeyCreateExactlyOneTask",
     "IdempotencyAcceptanceTest.sD01_1_replaySameKeySameContentReturnsSameTaskWithoutCreatingANewOne",

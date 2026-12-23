@@ -10,7 +10,7 @@
     "supervisors": 3,
     "thinkMs": 3000,
     "pollMs": 4000,
-    "out": "C:/Users/alexandr.krivobokov/Desktop/exchange-hub/.worktrees/load/build/load-50000.json",
+    "out": "build/load-50000.json",
     "label": "50000 tasks, capped count"
   },
   "label": "50000 tasks, capped count",
