@@ -9,7 +9,20 @@ import { DemoMarker } from "../components/DemoMarker";
 import { DemoBlock } from "../components/DemoBlock";
 import { useDemoEnabled } from "../components/Layout";
 import { ActionDialog } from "../components/ActionDialog";
-import { DECISION_LABELS, OPERATION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
+import { Coded, Transition } from "../components/Coded";
+import {
+  ATTEMPT_KIND_LABELS,
+  ATTEMPT_OUTCOME_LABELS,
+  AUDIT_ACTION_LABELS,
+  DECISION_LABELS,
+  MESSAGE_KIND_LABELS,
+  MESSAGE_OUTCOME_LABELS,
+  OPERATION_LABELS,
+  STATE_LABELS,
+  TRIGGER_LABELS,
+  fmtDate,
+  labelOf,
+} from "../lib/format";
 import { POLL_MS } from "../lib/polling";
 
 export const CLOSE_TEXT =
@@ -34,7 +47,9 @@ export function InboundRow({ m }: { m: InboundMessage }) {
         <span>{fmtDate(m.receivedAt)}</span>
         <span>sequence: {m.sequence ?? "—"}</span>
         <span>messageId: {m.messageId ?? "—"}</span>
-        <span>{m.kind ?? ""} {m.outcome ?? ""}</span>
+        <span title={`${m.kind ?? ""} ${m.outcome ?? ""}`.trim()}>
+          {labelOf(MESSAGE_KIND_LABELS, m.kind)} {labelOf(MESSAGE_OUTCOME_LABELS, m.outcome)}
+        </span>
         <span className={`chip ${notApplied ? "chip-warn" : "chip-ok"}`}>{DECISION_LABELS[m.decision] ?? m.decision}</span>
       </div>
       {notApplied && (
@@ -120,8 +135,16 @@ export function OperatorCardPage() {
         <DemoMarker task={t} />
         {t.demoScenario && demoEnabled && <DemoBlock taskId={t.id} scenario={t.demoScenario} />}
         <div className="status-line">
-          <span className="chip">{STATE_LABELS[t.state]}</span>
-          <StatusBadge status={t.userStatus} />
+          <span className="label-pair" data-testid="state-pair">
+            <span className="label">Состояние:</span>
+            <span className="chip" data-testid="state-chip">
+              <Coded dict={STATE_LABELS} code={t.state} />
+            </span>
+          </span>
+          <span className="label-pair" data-testid="initiator-sees">
+            <span className="label">Инициатор видит:</span>
+            <StatusBadge status={t.userStatus} />
+          </span>
           {t.attentionRequired && <span className="chip chip-warn">требует внимания</span>}
           {t.discrepancy && <span className="chip chip-warn">расхождение</span>}
         </div>
@@ -162,7 +185,7 @@ export function OperatorCardPage() {
         </dl>
         {d.externalResult && (
           <p className="banner banner-warning">
-            После ручного закрытия получен результат <strong>{d.externalResult.outcome}</strong>
+            После ручного закрытия получен результат <strong>{labelOf(MESSAGE_OUTCOME_LABELS, d.externalResult.outcome)}</strong>
             {d.externalResult.resultCode ? ` (${d.externalResult.resultCode})` : ""} от {fmtDate(d.externalResult.receivedAt)}.
             Задание ждёт разбора.
           </p>
@@ -202,13 +225,19 @@ export function OperatorCardPage() {
                 <td>
                   <code>{a.attemptId}</code>
                 </td>
-                <td>{a.kind}</td>
-                <td>{a.trigger ?? "—"}</td>
+                <td>
+                  <Coded dict={ATTEMPT_KIND_LABELS} code={a.kind} />
+                </td>
+                <td>
+                  <Coded dict={TRIGGER_LABELS} code={a.trigger} />
+                </td>
                 <td>{fmtDate(a.startedAt)}</td>
                 <td>{a.httpStatus ?? "—"}</td>
                 <td>
-                  {a.outcome}
-                  {a.errorClass ? ` · ${a.errorClass}` : ""}
+                  <span data-testid="attempt-outcome">
+                    <Coded dict={ATTEMPT_OUTCOME_LABELS} code={a.outcome} />
+                  </span>
+                  {a.errorClass ? <small className="code-small"> · {a.errorClass}</small> : ""}
                   {a.errorDetail ? <div className="muted">{a.errorDetail}</div> : null}
                 </td>
                 <td>{a.durationMs ?? "—"}</td>
@@ -244,8 +273,12 @@ export function OperatorCardPage() {
               <tr key={a.id}>
                 <td>{fmtDate(a.at)}</td>
                 <td>{a.actor}</td>
-                <td>{a.action}</td>
-                <td>{a.fromState || a.toState ? `${a.fromState ?? ""} → ${a.toState ?? ""}` : ""}</td>
+                <td data-testid="audit-action">
+                  <Coded dict={AUDIT_ACTION_LABELS} code={a.action} />
+                </td>
+                <td>
+                  <Transition from={a.fromState} to={a.toState} states={STATE_LABELS} />
+                </td>
                 <td>{a.reason ?? ""}</td>
               </tr>
             ))}

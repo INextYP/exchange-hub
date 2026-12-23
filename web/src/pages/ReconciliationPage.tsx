@@ -5,7 +5,8 @@ import { api } from "../api/endpoints";
 import type { ReconciliationAction, ReconciliationItem } from "../api/types";
 import { useAuth } from "../auth";
 import { ActionDialog } from "../components/ActionDialog";
-import { DISCREPANCY_LABELS, RECON_ACTION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
+import { Coded } from "../components/Coded";
+import { DISCREPANCY_LABELS, EXTERNAL_STATE_LABELS, RECON_ACTION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
 import { actionErrorText } from "../lib/errors";
 
 export function ReconciliationPage() {
@@ -64,8 +65,10 @@ export function ReconciliationPage() {
                     <Link to={`/operator/tasks/${i.taskId}`}>{i.taskId.slice(0, 8)}…</Link>
                   </td>
                   <td>{DISCREPANCY_LABELS[i.type] ?? i.type}</td>
-                  <td>{STATE_LABELS[i.ourState]}</td>
-                  <td>{i.externalState ?? "нет такой операции"}</td>
+                  <td>
+                    <Coded dict={STATE_LABELS} code={i.ourState} />
+                  </td>
+                  <td>{i.externalState ? <Coded dict={EXTERNAL_STATE_LABELS} code={i.externalState} /> : "нет такой операции"}</td>
                   <td>{i.externalExecutionCount ?? "—"}</td>
                   <td>
                     {i.resolvedAction ? (
