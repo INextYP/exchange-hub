@@ -155,4 +155,37 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
         assertThat(found).as("exactly the tasks the seed marked").containsExactlyInAnyOrderElementsOf(deliberate);
         assertThat(run.get("matched").asLong()).isEqualTo(run.get("checked").asLong() - 9);
     }
+
+    @Test
+    void sSeed6_noSeededStatusCheckIsDueBeforeTheEmulatorHasItsOperations() {
+        startSeeded(N);
+
+        // review PR8 #5030728438: the emulator part of the in-flight operations is written after the app rows, so the
+        // dispatcher must not be able to ask about them in that window (a NOT_FOUND would make T17 of a healthy task)
+        assertThat(app("select count(*) from dispatch_outbox where kind = 'STATUS_CHECK' and trigger = 'RESULT_TIMEOUT' and state = 'PENDING'")).isPositive();
+        assertThat(app("select count(*) from dispatch_outbox where kind = 'STATUS_CHECK' and trigger = 'RESULT_TIMEOUT' and state = 'PENDING' and next_attempt_at < ?::timestamptz",
+                system.clock.instant().plus(java.time.Duration.ofMinutes(2)).toString())).isZero();
+    }
+
+    @Test
+    void sSeed7_theDispatcherAndTheEmulatorRunningOverTheSeedFinishTheInFlightTasksAndLeaveNothingBehind() {
+        startSeeded(N);
+        long inFlight = app("select count(*) from tasks where state in ('PENDING_DISPATCH', 'OUTCOME_UNKNOWN', 'ACCEPTED') and reference not like 'RECON-%'");
+        assertThat(inFlight).isPositive();
+
+        advance(java.time.Duration.ofMinutes(15)); // every due time passes, the real workers run (the harness drives them, no sleeping)
+        pump();
+
+        assertThat(app("select count(*) from tasks where state in ('PENDING_DISPATCH', 'OUTCOME_UNKNOWN', 'ACCEPTED') and reference not like 'RECON-%'"))
+                .as("the in-flight seeded tasks completed").isZero();
+        assertThat(app("select count(*) from audit_log where action = 'EXTERNAL_FORGOT_OPERATION'")).as("nobody was told the operation is unknown").isZero();
+        assertThat(app("select count(*) from tasks where discrepancy")).isZero();
+        // review PR8 #5030728481 (the callbacks of c9b14c4): only the 8 seeded quarantine rows exist, 2 of them UNKNOWN_OPERATION
+        assertThat(app("select count(*) from inbound_message where status = 'QUARANTINED'")).isEqualTo(8);
+        assertThat(app("select count(*) from inbound_message where quarantine_reason = 'UNKNOWN_OPERATION'")).isEqualTo(2);
+
+        Api.Res r = Api.as("operator1").post("/api/reconciliation/runs", null);
+        assertThat(r.status()).as("%s", r).isEqualTo(201);
+        assertThat(list(r.at("/items"))).as("exactly the deliberate ones, after the dispatcher has done its work").hasSize(9);
+    }
 }

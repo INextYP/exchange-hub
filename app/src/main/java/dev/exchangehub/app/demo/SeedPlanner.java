@@ -668,7 +668,7 @@ final class SeedPlanner {
     }
 
     /** Same canonical form as the tasks module (spec §3 contentHash), so the similar-task hint works on seeded rows. */
-    private static String hash(String type, String reference, BigDecimal amount, String comment) {
+    static String hash(String type, String reference, BigDecimal amount, String comment) {
         String canonical = String.join("\n", type, reference, amount == null ? "" : amount.stripTrailingZeros().toPlainString(), comment == null ? "" : comment);
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
