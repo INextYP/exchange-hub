@@ -55,9 +55,18 @@ function record(label, ms, status, startedAt) {
   if (status === 0 || status >= 400) s.errors++;
 }
 
+// requests in flight: polls are fired by timers and nobody awaits them, so the end of the run waits for them (review PR8 #5030728488)
+const pending = new Set();
+
 class Session {
   constructor(user) { this.user = user; this.cookies = new Map(); }
-  async call(label, method, path, body, headers = {}) {
+  call(label, ...args) {
+    const p = this.request(label, ...args);
+    pending.add(p);
+    p.finally(() => pending.delete(p));
+    return p;
+  }
+  async request(label, method, path, body, headers = {}) {
     const h = { Accept: 'application/json', ...headers };
     if (this.cookies.size) h.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
     const xsrf = this.cookies.get('XSRF-TOKEN');
@@ -220,6 +229,8 @@ async function main() {
   const stopAt = measureTo;
   console.error(`load: ${plan.length} virtual users, warm-up ${CFG.warmup} s, measured ${CFG.duration} s against ${CFG.app}`);
   await Promise.all(sessions.map(([s, fn], i) => sleep(i * 150).then(() => fn(s, stopAt)))); // ramp: users come in over 3 s
+  const inFlightAtEnd = pending.size;
+  await Promise.allSettled([...pending]); // bounded by the 30 s request timeout; their latency and errors are counted like the others
   const after = await emulatorStats();
 
   const endpoints = [...samples.entries()].map(([label, s]) => ({ endpoint: label, ...summarize(s.lat, s.errors, CFG.duration), statuses: s.statuses }))
@@ -231,7 +242,7 @@ async function main() {
     config: CFG, label: CFG.label, startedAt: new Date(started).toISOString(), measuredSeconds: CFG.duration,
     machine: { cpus: cpus.length, cpuModel: cpus[0]?.model, totalMemBytes: os.totalmem(), node: process.version, platform: `${os.type()} ${os.release()}` },
     virtualUsers: { initiators: CFG.initiators, operators: CFG.operators, supervisors: CFG.supervisors },
-    overall, endpoints, emulator: { before, after, operationsExecutedMoreThanOnce: after.operationsExecutedMoreThanOnce },
+    inFlightAtEnd, overall, endpoints, emulator: { before, after, operationsExecutedMoreThanOnce: after.operationsExecutedMoreThanOnce },
   };
   mkdirSync(dirname(CFG.out), { recursive: true });
   writeFileSync(CFG.out, JSON.stringify(result, null, 2) + '\n');
