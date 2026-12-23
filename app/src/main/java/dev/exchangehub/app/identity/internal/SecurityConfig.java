@@ -60,6 +60,8 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/operator/queue", "/api/operator/quarantine", "/api/operator/quarantine/**").hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.GET, "/api/operator/**", "/api/reconciliation/**").hasAnyRole("OPERATOR", "SUPERVISOR")
                         .requestMatchers("/api/operator/**", "/api/reconciliation/**").hasRole("OPERATOR")
+                        // contract x-roles: the execution counter (D08) is readable by the supervisor too; the rest of /api/demo is operator-only
+                        .requestMatchers(HttpMethod.GET, "/api/demo/tasks/*/executions").hasAnyRole("OPERATOR", "SUPERVISOR")
                         .requestMatchers("/api/demo/**").hasRole("OPERATOR")
                         .requestMatchers("/api/audit/**", "/api/reports/**").hasRole("SUPERVISOR")
                         .requestMatchers("/api/**").authenticated()

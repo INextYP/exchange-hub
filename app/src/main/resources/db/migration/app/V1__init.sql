@@ -44,6 +44,7 @@ create table tasks (
     external_result_code             text,
     external_result_received_at      timestamptz,
     confirmed_after_manual_close     boolean     not null default false,
+    demo_scenario                    text,                          -- set when a demo scenario button created the task (H22)
     created_at                       timestamptz not null,
     updated_at                       timestamptz not null,
     constraint uq_tasks_initiator_idempotency unique (initiator_id, idempotency_key)

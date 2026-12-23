@@ -50,6 +50,7 @@ class TaskCard {
         view.put("createdAt", t.createdAt());
         view.put("updatedAt", t.updatedAt());
         view.put("version", t.version());
+        view.put("demoScenario", t.demoScenario());
         return view;
     }
 
