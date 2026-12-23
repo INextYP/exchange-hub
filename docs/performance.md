@@ -134,26 +134,69 @@ them `404 GET /api/reconciliation/runs/latest` before any run existed, which is 
 was fixed and the run repeated (the table shows the repeat). Each configuration was measured **once**: differences of tens
 of percent on endpoints the change did not touch (compare the 50000 "before" and "after" columns) are noise, not effects.
 
-## 7. Verdict, bottlenecks, the index change
+Two more runs after the capped list count (section 7, H29), same conditions, 0 errors, `inFlightAtEnd` 0, `operationsExecutedMoreThanOnce` 0
+(`docs/performance-results/*-capped-count.json`). `p50 / p95` in ms; the reconciliation row is the **maximum** of 4 and 5 runs,
+not a p95:
 
-### Criteria on the 5000-task database (final run)
+| Endpoint | **5000 capped count** | **50000 capped count** |
+|---|---:|---:|
+| GET /api/audit | 25.2 / 45.2 | 46.5 / 274.9 |
+| GET /api/audit?taskId | 19.9 / 47.5 | 20.9 / 56.6 |
+| GET /api/operator/quarantine | 21.6 / 51.5 | 16.8 / 38.7 |
+| GET /api/operator/queue | 29.1 / 69.9 | 57.2 / 117.7 |
+| GET /api/operator/tasks/{id} (card) | 30.4 / 60.7 | 29.8 / 86.4 |
+| GET /api/reconciliation/runs/latest | 19.9 / 62.6 | 23.1 / 58.7 |
+| GET /api/reports/completion | 45.4 / 122.9 | 85.6 / 172.6 |
+| GET /api/tasks (own, filter) | 22.9 / 60.6 | 31.3 / 85.8 |
+| GET /api/tasks (own, page) | 21.8 / 57.6 | 25.6 / 77 |
+| GET /api/tasks (registry, filter/page) | 25.7 / 66.7 | 27 / 95.8 |
+| GET /api/tasks/{id} | 18.9 / 52.1 | 21 / 64.1 |
+| GET /api/tasks/{id} (own new) | 21.3 / 53.4 | 19 / 64.1 |
+| poll: integration status | 18.6 / 57.5 | 18.3 / 58.1 |
+| **poll: my tasks** | 22 / 58.2 | **23.4 / 73.1** |
+| **poll: registry** | 23.7 / 57.4 | **25 / 73** |
+| POST /api/reconciliation/runs (max of 4 / of 5) | 1271 / 1697 | 9801 / 12086 |
+| POST /api/tasks (create) | 37.4 / 94.2 | 39 / 96.5 |
+| POST /api/tasks (replay) | 20 / 65 | 18.3 / 71.6 |
+| POST /api/tasks/similar | 20.1 / 66.3 | 18.6 / 76.7 |
+| **All requests** | 23.7 / 64.8 | 27.6 / 93.1 |
+
+| Run | Requests | Errors | Throughput | p99 (all) | max (all) |
+|---|---:|---:|---:|---:|---:|
+| 5000 capped count | 3876 | 0 | 12.9 req/s | 105.2 | 1697 |
+| 50000 capped count | 3850 | 0 | 12.8 req/s | 181 | 12086 |
+
+The p50 of the 5000 capped-count run is 5-10 ms above "5000 final" on all endpoints, including those nothing touched: noise of
+a busier machine, see section 7. The reconciliation p95 in the earlier four columns above is likewise the maximum of 4-5 runs
+(n=4 at 5000, n=5 at 50000), not a percentile.
+
+## 7. Verdict, bottlenecks, the index and count changes
+
+Two PR8 changes came out of the runs: two indexes (H25) and a capped list count (H29). The "5000 final" and "50000 after"
+columns of section 6 have the indexes; the "capped count" columns have both. The criteria below are judged on the latest
+5000-task run (capped count); the earlier "5000 final" run passes them as well.
+
+### Criteria on the 5000-task database (latest run, capped count)
 
 | # | Result |
 |---|---|
-| C1 errors 0 % | **pass**: 0 of 3871 |
-| C2 reads p95 < 300 ms, p99 < 1000 ms | **pass**: the worst read p95 is 59.3 ms (completion report), the worst read p99 is 114 ms (registry) |
-| C3 create p95 < 500 ms, similar p95 < 300 ms | **pass**: 53.7 ms and 42.2 ms |
-| C4 report and reconciliation p95 < 2000 ms | **pass**: 59.3 ms and 1345 ms (the "before" run: 1741 ms, close to the limit) |
-| C5 `operationsExecutedMoreThanOnce = 0` | **pass**: 0 after 4972 operations and 4972 executions |
+| C1 errors 0 % | **pass**: 0 of 3876 |
+| C2 reads p95 < 300 ms, p99 < 1000 ms | **pass**: the worst read p95 is 69.9 ms (`GET /api/operator/queue`), the worst read p99 is 160.7 ms (operator task card); the report is judged under C4. In the earlier "5000 final" run the worst read p95 was also the queue, 50.5 ms |
+| C3 create p95 < 500 ms, similar p95 < 300 ms | **pass**: 94.2 ms and 66.3 ms |
+| C4 report and reconciliation p95 < 2000 ms | **pass**: report p95 122.9 ms; reconciliation 1697 ms, which is the **maximum of only 4 runs** (n=4, not a percentile; 1345 ms max of 4 in "5000 final", 1741 ms in "5000 before") |
+| C5 `operationsExecutedMoreThanOnce = 0` | **pass**: 0 after 4964 operations and 4964 executions |
 | C6 app up for the whole run | **pass** |
 
-The "5000 before" run passes as well.
+Every request that was still in flight when the window closed was awaited and counted (`inFlightAtEnd` in the JSON: 0 in
+both capped-count runs). The capped-count 5000 run is slower on **all** endpoints than "5000 final", also on those the change
+did not touch (`poll: integration status` p95 57.5 against 40.1 ms): the machine was busier. Read the two as the same level
+of performance with noise of tens of percent, not as a regression; the earlier run is kept in the table for that reason.
 
 ### Informational: 50000 tasks (10x)
 
-Reads: p95 stays below 500 ms in both runs (the worst, `GET /api/audit`, is 207 ms before and 439 ms after, a single
-second run on a noisy machine, not an effect of the change). **Starting a reconciliation fails the 2000 ms criterion:
-about 7 s p50, up to 9.8 s.**
+Reads: p95 stays below 500 ms; the worst is `GET /api/audit` with 275 ms (56 calls; 207 / 439 ms in the two earlier runs, so
+that endpoint is just noisy and was not touched). **Starting a reconciliation fails the 2000 ms criterion: p50 9.8 s,
+maximum 12.1 s of 5 runs (7-10 s before).**
 
 ### Bottleneck 1: the `updated_at` sort (fixed with two indexes, H25)
 
@@ -167,30 +210,60 @@ create index ix_tasks_initiator_updated on tasks (initiator_id, updated_at desc,
 create index ix_tasks_updated on tasks (updated_at desc, id);
 ```
 
-`EXPLAIN (ANALYZE, BUFFERS)` of the queries the app runs, on the seeded database. Q1 is the initiator's poll
-(`where t.initiator_id = ? order by t.updated_at desc, t.id limit 20`), Q2 the registry poll (the same without the filter).
-Execution time in ms; the "before" figures of 50000 are two consecutive runs. EXPLAIN ANALYZE itself is slow on this machine
-(the plain sequential scans took 1.1-2.5 s under it, while the app answered the same polls in 87-128 ms), so compare the
-plans and the ratio, not the absolute numbers with the API latencies.
+**The SQL is exactly what `TaskService.list` runs** (copied from the code, the parameter is the id of `initiator1`): the page
+is `TaskRepository.SELECT + where + order by t.updated_at desc, t.id limit 20 offset 0`, i.e.
+`select t.*, u.username as initiator_name from tasks t join users u on u.id = t.initiator_id ...`. The plans of the first
+version of this document came from a simplified `select t.id` query and claimed an Index Only Scan that the real query does not
+use (it reads `t.*`); they were replaced by these. Files: `docs/performance-results/explain/*.txt` (the files of 5000 hold
+the plans taken with timing on, whose times are inflated by the timer; the 5000 times in the table are from a second pass with
+`timing off`, printed to the console and not saved; the 50000 files are `timing off` and match the table; plans and buffers are the
+evidence either way). Execution time in ms, warm cache (second run), seeded database:
 
-| Query | Database | Before (plan) | After (plan) |
-|---|---|---|---|
-| Q1 own tasks by `updated_at` | 50000 | **1126 / 1460**, Seq Scan on `tasks` (29 933 rows) + top-N heapsort, 1835 buffers | **2.4**, Index Only Scan `ix_tasks_initiator_updated`, 20 rows, 21 buffers |
-| Q2 registry by `updated_at` | 50000 | **2457 / 2162**, Seq Scan (50 000 rows) + top-N heapsort, 1835 buffers | **1.3**, Index Scan `ix_tasks_updated`, 20 rows, 13 buffers |
-| Q1 | 5000 | 99.2, Seq Scan (3004 rows) + heapsort | 1.9, Index Only Scan |
-| Q2 | 5000 | 190.7, Seq Scan (5000 rows) + heapsort | 1.6, Index Scan |
-| Q3 own tasks by `created_at` (default sort), page 5 | 50000 / 5000 | 169 and 11 / 9.7, already `ix_tasks_initiator_created` + incremental sort | 17.6 / 13.6, unchanged plan (no index needed) |
-| Q4 reconciliation scope (spec §8) | 50000 / 5000 | 276 and 174 / 16.7, Seq Scan | 122 / 11.3, Bitmap Heap Scan with `ix_tasks_updated` among the indexes |
+| Query (own = `initiator1`) | 50000 before the indexes | 50000 with the indexes | 5000 before | 5000 with |
+|---|---|---|---|---|
+| B1 page, own tasks by `updated_at` | **49.3**, Seq Scan on `tasks` (29 933 rows) + top-N heapsort, 1844 buffers | **0.15**, Index Scan `ix_tasks_initiator_updated`, 20 rows, 22 buffers | 7.2 | 0.22 |
+| B2 page, registry by `updated_at` | **84.2**, Seq Scan (50 000 rows) + top-N heapsort, 1844 buffers | **0.21**, Index Scan `ix_tasks_updated`, 20 rows, 25 buffers | 8.4 | 0.24 |
+| A1 `count(*)`, own tasks | 26.1, Seq Scan (29 933 rows), 1845 buffers | 20.9, the same Seq Scan, 1844 buffers | 2.4 | 2.1 |
+| A2 `count(*)`, registry | 29.6, Seq Scan (50 000 rows), 1844 buffers | 38.5, the same, 1843 buffers | 1.9 | 2.5 |
+| B3 own tasks by `created_at` (default sort) | not measured at 50000 | | 0.24 | 0.23, unchanged plan (`ix_tasks_initiator_created`) |
 
-Effect in the load run on 50000 tasks (a single run each, see the note above): `poll: my tasks` p50 87 -> 40 ms, p95 127 ->
-114 ms; `poll: registry` p50 128 -> 44 ms, p95 186 -> 103 ms. On 5000 tasks the final run has all polls at p50 23-24 ms. The
-other endpoints of the 50000 "after" run are not faster; they are as noisy as they were.
+The indexes fix the page query (two orders of magnitude fewer buffers). They do nothing for `count(*)`: the planner uses
+a Seq Scan for it with or without them, and it grew into the largest remaining cost of a poll: **20-40 ms and about 1840
+buffers per request at 50000 rows**, twice per 4 s per open screen (own-tasks poll and registry poll). The first 50000 "after"
+load run showed it: `poll: my tasks` p50 40 ms against 87 ms before the indexes, still above the 5000 level (23 ms).
+
+Effect of the indexes in the load run on 50000 tasks (one run each): `poll: my tasks` p50 87 -> 40 ms, p95 127 -> 114 ms;
+`poll: registry` p50 128 -> 44 ms, p95 186 -> 103 ms.
+
+### Bottleneck 1b: the exact `count(*)` of a list (fixed without schema, H29)
+
+Since the plan shows the count dominating, the list no longer counts exactly on big lists. `TaskService.list` counts at most
+`max(1000, offset + size + 1)` rows (`select count(*) from (select 1 ... limit :cap) c`). When the count stays below the cap
+it is exact (`totalExact: true`); at the cap `totalElements` is a lower bound (`totalExact: false`) and there is always one more
+page, so the pager can go on. The contract (`TaskPage.totalExact`) and the pager ("Страница 3 · всего более 1000") follow; the
+action-required counter of the initiator stays exact while it is below 1000 (it counts rejected tasks, usually a handful).
+
+| Query | 50000, with the indexes | Plan |
+|---|---|---|
+| A1c capped count, own tasks | **0.93** (exact: 20.9) | Seq Scan stopped by the limit after 1000 rows, 63 buffers (1844 exact) |
+| A2c capped count, registry | **0.91** (exact: 38.5) | Seq Scan stopped after 1000 rows, 39 buffers (1843 exact) |
+
+The poll's database time goes from about 21+0.15 ms (own) and 38+0.2 ms (registry) to about 1 ms each. Load run on 50000 with
+the capped count (column "50000 capped count" of section 6): `poll: my tasks` p50 **23.4 / p95 73.1 ms** (was 39.6 / 113.6
+with the indexes only, 86.8 / 126.5 without) and `poll: registry` 25.0 / 73.0 ms (was 43.6 / 103 and 127.6 / 186.2): the
+50000 polls now cost what they cost at 5000 tasks. The run is one measurement and the machine noise of tens of percent
+applies, but the direction agrees with the plans. The cost: a registry with more than 1000 matches shows "more than 1000"
+instead of a number; filters that narrow the list below the cap show the exact number again.
+
+Tests: `sSeed9` (a 2500-task seed: first page `totalElements` 1000, `totalExact` false, page 49 has a page 50 after it, a
+9-item filter is exact) and a Vitest test of the pager.
+
 
 ### Bottleneck 2: a reconciliation run is slow at 50000 (not changed, reported)
 
 `POST /api/reconciliation/runs` is synchronous and its time grows with the scope (unfinished tasks, flagged ones and the
-final ones of the last 24 hours, at most 10 000): 977-1489 ms for about 190 tasks (5000 database), 6.9-9.8 s for about 1800
-(50000). Measured separately on the 5000 stack, **one `status-batch` request of 500 keys to the emulator takes 2.0-2.8 s**
+final ones of the last 24 hours, at most 10 000): p50 of about 1.0-1.4 s for about 190 tasks (5000 database; 977 / 1427 / 1271 ms in the three runs), 6.9-9.8 s p50 for about
+1800 (50000; maximum 12.1 s in the last run). Measured separately on the 5000 stack, **one `status-batch` request of 500 keys to the emulator takes 2.0-2.8 s**
 (4-6 ms per key); that is the dominant part. The scope query itself is 11-17 ms (Q4) and the comparison and inserts of the
 app are small. The emulator is a stand-in whose batch endpoint does several queries per key, so the number is a property of
 this emulator, not of the future real system; what it shows is that the action is linear in the scope and runs inside one HTTP
@@ -215,8 +288,8 @@ live reconciliation right after the start then finds exactly the 9 deliberate it
   `updated_at` sort has its indexes. The first thing that does not scale linearly is the reconciliation run (section 7).
 * **What was not measured:** the point where the service breaks. One load level (the profile of section 2) was run; there is
   no stress or soak test, so no statement about 50, 100 or 1000 users, and none about long uptime. What would likely come
-  first (from the code and the numbers above, not measured): the reconciliation scope; `count(*)` and `offset` paging on very
-  deep pages of a registry that large; the connection pool (Hikari default 10) if many users act at once; the dispatcher and
+  first (from the code and the numbers above, not measured): the reconciliation scope; `offset` paging on very
+  deep pages of a registry that large (the `count(*)` was capped, section 7); the connection pool (Hikari default 10) if many users act at once; the dispatcher and
   the emulator under a large burst of new tasks (the profile creates about 0.6 tasks/s).
 * **For what work it is enough:** an operations team of a few dozen people on an order-of-5000-to-50000-task registry with an
   external system of the speed of the emulator, one application instance. A burst workload (thousands of tasks created at once)
@@ -238,3 +311,8 @@ live reconciliation right after the start then finds exactly the 9 deliberate it
   that fires as fast as it can.
 * **The emulator is a stand-in** for the external system: its speed (and the reconciliation batch cost) is its own.
 * EXPLAIN ANALYZE timings on this machine are inflated by the timer (section 7); the plans and ratios are the evidence.
+* **Three deliberate discrepancies are artificial.** The 9 `RECON-*` tasks include ACCEPTED tasks with no active result-timeout
+  status check. A running system cannot reach that state (after acceptance there is always such a check; the dispatcher would
+  repair it), so the seed builds it on purpose to give the reconciliation something to find. It is a fixture, not a scenario.
+* **Seeding is gated.** While a demo seed runs the dispatcher claims nothing (`DispatchGate`), so the first seconds after a start
+  do not show dispatch work; the gate opens when the seed is done, skipped or failed.
