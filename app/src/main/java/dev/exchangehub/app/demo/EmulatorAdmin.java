@@ -37,15 +37,15 @@ class EmulatorAdmin {
     }
 
     JsonNode faults() {
-        return ok(call("GET", "/faults", null));
+        return okBody(call("GET", "/faults", null));
     }
 
     JsonNode setFaults(Map<String, Object> faults) {
-        return ok(call("PUT", "/faults", faults));
+        return okBody(call("PUT", "/faults", faults));
     }
 
     JsonNode resetFaults() {
-        return ok(call("POST", "/faults/reset", null));
+        return okBody(call("POST", "/faults/reset", null));
     }
 
     /** @return false when the emulator does not know the operation */
@@ -59,11 +59,20 @@ class EmulatorAdmin {
     }
 
     JsonNode executions(UUID operationKey) {
-        return ok(call("GET", "/operations/" + operationKey + "/executions", null));
+        return okBody(call("GET", "/operations/" + operationKey + "/executions", null));
     }
 
     void injectGarbage() {
         ok(call("POST", "/inject/garbage", null));
+    }
+
+    /** Like {@link #ok}, for answers whose body the caller reads: an empty or non-JSON 2xx is not an answer either. */
+    private JsonNode okBody(Answer a) {
+        JsonNode json = ok(a);
+        if (json == null) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "EMULATOR_UNAVAILABLE", "The emulator answered without a usable body");
+        }
+        return json;
     }
 
     private JsonNode ok(Answer a) {
