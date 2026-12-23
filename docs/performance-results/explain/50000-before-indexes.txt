@@ -17,7 +17,7 @@
    Buffers: shared hit=153
  Planning Time: 30.465 ms
  Execution Time: 26.105 ms
-(16 строк)
+(16 rows)
 
 ### A1c count capped, initiator
                                                  QUERY PLAN                                                 
@@ -39,7 +39,7 @@
    Buffers: shared hit=1
  Planning Time: 0.520 ms
  Execution Time: 0.750 ms
-(17 строк)
+(17 rows)
 
 ### B1 page, initiator, updatedAt desc
                                                   QUERY PLAN                                                  
@@ -64,7 +64,7 @@
    Buffers: shared hit=108
  Planning Time: 0.797 ms
  Execution Time: 49.269 ms
-(20 строк)
+(20 rows)
 
 ### A2 count exact, registry
                                               QUERY PLAN                                               
@@ -85,7 +85,7 @@
    Buffers: shared hit=7
  Planning Time: 0.854 ms
  Execution Time: 29.587 ms
-(16 строк)
+(16 rows)
 
 ### A2c count capped, registry
                                                  QUERY PLAN                                                 
@@ -108,7 +108,7 @@
    Buffers: shared hit=1
  Planning Time: 0.505 ms
  Execution Time: 0.637 ms
-(18 строк)
+(18 rows)
 
 ### B2 page, registry, updatedAt desc
                                                   QUERY PLAN                                                  
@@ -133,5 +133,5 @@
    Buffers: shared hit=1
  Planning Time: 0.447 ms
  Execution Time: 84.218 ms
-(20 строк)
+(20 rows)
 

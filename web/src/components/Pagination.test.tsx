@@ -8,10 +8,10 @@ describe("Pagination", () => {
     expect(screen.getByTestId("pagination-info").textContent).toBe("Страница 1 из 3 · всего 42");
   });
 
-  it("with a capped count says 'more than', never a page total, and still goes forward", () => {
+  it("with a capped count says 'at least', never a page total, and still goes forward", () => {
     const onPage = vi.fn();
     render(<Pagination page={49} totalPages={51} totalElements={1001} totalExact={false} onPage={onPage} />);
-    expect(screen.getByTestId("pagination-info").textContent).toBe("Страница 50 · всего более 1001");
+    expect(screen.getByTestId("pagination-info").textContent).toBe("Страница 50 · всего не менее 1001");
     fireEvent.click(screen.getByText(/Вперёд/));
     expect(onPage).toHaveBeenCalledWith(50);
   });

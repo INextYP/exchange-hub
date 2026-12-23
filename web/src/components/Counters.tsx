@@ -11,13 +11,15 @@ export function ActionRequiredCounter() {
     refetchInterval: POLL_MS,
   });
   const n = q.data?.totalElements ?? 0;
+  // the server stops counting at a cap (totalExact false): show "1000+", never the bound as if it were the number
+  const label = q.data && !q.data.totalExact ? "1000+" : String(n);
   return (
     <Link
       to="/tasks?actionRequired=true"
       className={`counter ${n > 0 ? "counter-hot" : ""}`}
       data-testid="action-counter"
     >
-      Нужно ваше действие: {n}
+      Нужно ваше действие: {label}
     </Link>
   );
 }

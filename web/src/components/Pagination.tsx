@@ -21,7 +21,7 @@ export function Pagination({
       <span data-testid="pagination-info">
         {totalExact
           ? `Страница ${page + 1} из ${Math.max(1, totalPages)} · всего ${totalElements}`
-          : `Страница ${page + 1} · всего более ${totalElements}`}
+          : `Страница ${page + 1} · всего не менее ${totalElements}`}
       </span>
       <button type="button" disabled={!hasNext} onClick={() => onPage(page + 1)}>
         Вперёд →
