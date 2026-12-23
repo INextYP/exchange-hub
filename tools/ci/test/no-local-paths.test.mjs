@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import { patterns, scanFiles, scanText } from '../no-local-paths.mjs';
 
 test('finds the three path forms and the encoded project path', () => {
@@ -29,4 +30,12 @@ test('agent-log fixtures are allowed, other files are not; the report has file a
     { name: 'docs/performance-results/a.json', text: '{\n  "out": "C:/Users/jane/x"\n}' },
   ];
   assert.deepEqual(scanFiles(files, patterns()), [{ file: 'docs/performance-results/a.json', line: 2, pattern: 'windows path C:/Users' }]);
+});
+
+test('hashed names are found in words and in parts of dotted names, without the names in the repository', () => {
+  const h = (s) => createHash('sha256').update(s).digest('hex');
+  const hashes = new Set([h('workstation42'), h('doe')]);
+  assert.equal(scanText('built on WORKSTATION42 today', [], hashes).length, 1);
+  assert.equal(scanText('author jane.doe', [], hashes).length, 1);
+  assert.deepEqual(scanText('a workstation and a door', [], hashes), []);
 });
