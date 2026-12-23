@@ -659,8 +659,14 @@ export interface components {
             items: components["schemas"]["TaskView"][];
             page: number;
             size: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Number of matching tasks, counted only up to max(1000, offset + size + 1) (no exact count over big registries, PR8). Exact when `totalExact` is true, otherwise a lower bound: there are at least this many.
+             */
             totalElements: number;
+            /** @description false when the count stopped at the cap: `totalElements` is a lower bound and `totalPages` always contains at least one page after the current one */
+            totalExact: boolean;
+            /** @description ceil(totalElements / size) */
             totalPages: number;
         };
         Attempt: {

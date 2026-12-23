@@ -7,7 +7,7 @@ import { menuFor } from "./menu";
 vi.mock("./api/endpoints", () => ({
   api: {
     me: vi.fn(),
-    listTasks: vi.fn().mockResolvedValue({ items: [], page: 0, size: 1, totalElements: 0, totalPages: 0 }),
+    listTasks: vi.fn().mockResolvedValue({ items: [], page: 0, size: 1, totalElements: 0, totalExact: true, totalPages: 0 }),
     getQueue: vi.fn().mockResolvedValue({ items: [], page: 0, size: 1, totalElements: 0, quarantineOpen: 0 }),
     getIntegrationStatus: vi.fn().mockResolvedValue({ clientTokenRejected: false, waitingTasks: 0 }),
     demoScenarios: vi.fn().mockRejectedValue(new Error("no demo")),

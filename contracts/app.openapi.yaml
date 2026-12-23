@@ -872,13 +872,19 @@ components:
               text: { type: string }
     TaskPage:
       type: object
-      required: [items, page, size, totalElements, totalPages]
+      required: [items, page, size, totalElements, totalExact, totalPages]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/TaskView' } }
         page: { type: integer }
         size: { type: integer }
-        totalElements: { type: integer, format: int64 }
-        totalPages: { type: integer }
+        totalElements:
+          type: integer
+          format: int64
+          description: "Number of matching tasks, counted only up to max(1000, offset + size + 1) (no exact count over big registries, PR8). Exact when `totalExact` is true, otherwise a lower bound: there are at least this many."
+        totalExact:
+          type: boolean
+          description: "false when the count stopped at the cap: `totalElements` is a lower bound and `totalPages` always contains at least one page after the current one"
+        totalPages: { type: integer, description: "ceil(totalElements / size)" }
     Attempt:
       type: object
       required: [attemptId, kind, startedAt, outcome]

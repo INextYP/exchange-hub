@@ -167,6 +167,26 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
+    void sSeed9_bigListsAreNotCountedExactlyButAlwaysHaveANextPageWhileThereIsOne() {
+        // H29, PR8: the list count stops at max(1000, offset + size + 1); totalExact tells whether the number is the real one
+        startSeeded(2500);
+        Api.Res first = Api.as("operator1").get("/api/tasks?size=20");
+        assertThat(first.at("/totalElements").asLong()).isEqualTo(1000);
+        assertThat(first.at("/totalExact").asBoolean()).isFalse();
+        assertThat(first.at("/totalPages").asInt()).isEqualTo(50);
+        assertThat(first.at("/items").size()).isEqualTo(20);
+
+        Api.Res last = Api.as("operator1").get("/api/tasks?size=20&page=49");
+        assertThat(last.at("/totalExact").asBoolean()).isFalse();
+        assertThat(last.at("/totalPages").asInt()).as("one more page after page 49: the pager can go on").isEqualTo(51);
+
+        // a small list is exact
+        Api.Res small = Api.as("operator1").get("/api/tasks?size=20&q=RECON");
+        assertThat(small.at("/totalExact").asBoolean()).isTrue();
+        assertThat(small.at("/totalElements").asLong()).isEqualTo(9);
+    }
+
+    @Test
     void sSeed6_theDispatcherClaimsNothingWhileTheGateIsClosedAndWorksAfterRelease() {
         // H29, review PR8 #5030728438: the seed closes the gate and opens it when it is done; closed, the real dispatcher claims nothing
         startSeeded(1000);

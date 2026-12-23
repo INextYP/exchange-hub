@@ -65,7 +65,7 @@ export function MyTasksPage() {
         </tbody>
       </table>
       {q.data && (
-        <Pagination page={q.data.page} totalPages={q.data.totalPages} totalElements={q.data.totalElements} onPage={setPage} />
+        <Pagination page={q.data.page} totalPages={q.data.totalPages} totalElements={q.data.totalElements} totalExact={q.data.totalExact} onPage={setPage} />
       )}
     </div>
   );

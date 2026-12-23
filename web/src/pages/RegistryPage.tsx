@@ -172,7 +172,7 @@ export function RegistryPage() {
           )}
         </tbody>
       </table>
-      {q.data && <Pagination page={q.data.page} totalPages={q.data.totalPages} totalElements={q.data.totalElements} onPage={setPage} />}
+      {q.data && <Pagination page={q.data.page} totalPages={q.data.totalPages} totalElements={q.data.totalElements} totalExact={q.data.totalExact} onPage={setPage} />}
     </div>
   );
 }
