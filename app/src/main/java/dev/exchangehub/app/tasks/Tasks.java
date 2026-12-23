@@ -28,6 +28,12 @@ public class Tasks {
         return repo.find(id);
     }
 
+    /** The tasks a reconciliation run looks at (spec §8), in a deterministic order, at most {@code limit}. */
+    @Transactional(readOnly = true)
+    public java.util.List<Task> reconciliationScope(java.time.Instant finalSince, int limit) {
+        return repo.reconciliationScope(finalSince, limit);
+    }
+
     /**
      * Row lock on the task for the rest of the caller's transaction. Used by transactions that must take the task lock
      * before any other lock (the dispatcher records an outcome task first, outbox second, like every transition does).

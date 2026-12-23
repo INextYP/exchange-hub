@@ -19,14 +19,28 @@ public class DispatchHistory {
     private final AttemptRepository attempts;
     private final OutboxRepository outbox;
 
-    DispatchHistory(AttemptRepository attempts, OutboxRepository outbox) {
+    private final DispatchProperties props;
+
+    DispatchHistory(AttemptRepository attempts, OutboxRepository outbox, DispatchProperties props) {
         this.attempts = attempts;
         this.outbox = outbox;
+        this.props = props;
+    }
+
+    /** How long an ACCEPTED task may wait for its result before it counts as overdue (spec §7.3, §10.1). */
+    public java.time.Duration resultTimeout() {
+        return props.resultTimeout();
     }
 
     @Transactional(readOnly = true)
     public List<AttemptRecord> attempts(UUID taskId) {
         return attempts.forTask(taskId);
+    }
+
+    /** Attempt count and last error for many tasks in one query (the problem queue page); a task without attempts is absent. */
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, AttemptSummary> attemptSummaries(java.util.Collection<UUID> taskIds) {
+        return attempts.summaries(taskIds);
     }
 
     @Transactional(readOnly = true)

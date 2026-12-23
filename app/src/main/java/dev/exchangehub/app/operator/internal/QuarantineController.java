@@ -35,4 +35,10 @@ class QuarantineController {
         Object comment = body.get("comment");
         return quarantine.resolve(id, CurrentUser.of(auth).username(), comment instanceof String s ? s : null);
     }
+
+    @PostMapping("/{id}/reprocess")
+    Quarantine.Reprocessed reprocess(Authentication auth, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
+        Object comment = body.get("comment");
+        return quarantine.reprocess(id, CurrentUser.of(auth).username(), comment instanceof String s ? s : null);
+    }
 }

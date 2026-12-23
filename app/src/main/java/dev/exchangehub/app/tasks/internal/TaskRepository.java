@@ -60,6 +60,20 @@ public class TaskRepository {
         return locks.lockTask(id) ? find(id) : Optional.empty();
     }
 
+    /**
+     * Tasks a reconciliation run compares (spec §8): not final, flagged with a discrepancy, closed by hand without an
+     * external verdict, and final ones changed since {@code finalSince}. Deterministic order, at most {@code limit}.
+     */
+    public java.util.List<Task> reconciliationScope(Instant finalSince, int limit) {
+        return jdbc.sql(SELECT + " " + """
+                         where t.state in ('PENDING_DISPATCH', 'OUTCOME_UNKNOWN', 'ACCEPTED')
+                            or t.discrepancy
+                            or (t.state = 'CLOSED_MANUALLY' and t.external_verdict = 'UNKNOWN')
+                            or (t.state in ('COMPLETED', 'REJECTED') and t.updated_at >= :since)
+                         order by t.created_at, t.id limit :limit""")
+                .param("since", ts(finalSince)).param("limit", limit).query(TaskRepository::map).list();
+    }
+
     public Optional<Task> findByKey(UUID initiatorId, UUID idempotencyKey) {
         return jdbc.sql(SELECT + " where t.initiator_id = :i and t.idempotency_key = :k")
                 .param("i", initiatorId).param("k", idempotencyKey).query(TaskRepository::map).optional();
@@ -76,7 +90,7 @@ public class TaskRepository {
         return jdbc.sql(sql.toString()).params(params).update() == 1;
     }
 
-    static Task map(ResultSet rs, int i) throws SQLException {
+    public static Task map(ResultSet rs, int i) throws SQLException {
         return new Task(
                 rs.getObject("id", UUID.class), rs.getObject("initiator_id", UUID.class), rs.getString("initiator_name"),
                 rs.getObject("idempotency_key", UUID.class), rs.getString("content_hash"),

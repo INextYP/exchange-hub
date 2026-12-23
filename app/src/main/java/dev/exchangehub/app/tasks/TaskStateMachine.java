@@ -29,6 +29,9 @@ public class TaskStateMachine {
             TaskTransition.EXTERNAL_RESULT_ACCEPTED, TaskTransition.KEPT_CLOSED, TaskTransition.DISCREPANCY_RESOLVED,
             TaskTransition.REJECTION_ACKNOWLEDGED_BY_OPERATOR);
 
+    /** Shown to a person whose click lost to somebody else's (two operators on one task, H17). */
+    static final String STALE_DETAIL = "Задание уже изменилось: обновите карточку и повторите действие";
+
     private final TaskRepository repo;
     private final AuditLog audit;
     private final ApplicationEventPublisher events;
@@ -89,7 +92,7 @@ public class TaskStateMachine {
     private Task doFire(UUID taskId, TaskTransition transition, TransitionRequest rq) {
         Task t = repo.lock(taskId).orElseThrow(() -> ApiException.notFound("Task not found"));
         if (rq.expectedVersion != null && rq.expectedVersion != t.version()) {
-            throw ApiException.conflict("STALE_VERSION", "The task changed; reload it (version " + t.version() + ")");
+            throw ApiException.conflict("STALE_VERSION", STALE_DETAIL);
         }
         if (!transition.allowedFrom().contains(t.state())) {
             throw ApiException.conflict("INVALID_TRANSITION", "Transition " + transition + " is not allowed from " + t.state());
@@ -197,7 +200,7 @@ public class TaskStateMachine {
         c.put("updated_at", TaskRepository.ts(now));
 
         if (!repo.update(taskId, t.version(), transition.bumpsVersion(), c)) {
-            throw ApiException.conflict("STALE_VERSION", "The task was changed concurrently");
+            throw ApiException.conflict("STALE_VERSION", STALE_DETAIL);
         }
         Task after = repo.find(taskId).orElseThrow();
 

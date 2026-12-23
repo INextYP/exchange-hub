@@ -56,6 +56,8 @@ class SecurityConfig {
                         .requestMatchers("/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/tasks").hasRole("INITIATOR")
                         .requestMatchers(HttpMethod.POST, "/api/tasks/similar", "/api/tasks/*/acknowledge").hasRole("INITIATOR")
+                        // contract x-roles: the queue and the quarantine (raw bodies) are for operators only; the supervisor reads the rest
+                        .requestMatchers(HttpMethod.GET, "/api/operator/queue", "/api/operator/quarantine", "/api/operator/quarantine/**").hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.GET, "/api/operator/**", "/api/reconciliation/**").hasAnyRole("OPERATOR", "SUPERVISOR")
                         .requestMatchers("/api/operator/**", "/api/reconciliation/**").hasRole("OPERATOR")
                         .requestMatchers("/api/demo/**").hasRole("OPERATOR")

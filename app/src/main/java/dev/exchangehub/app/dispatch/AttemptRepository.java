@@ -78,6 +78,21 @@ class AttemptRepository {
                 .query((rs, i) -> Optional.ofNullable(OutboxRepository.instant(rs, "first_at"))).single();
     }
 
+    /** Attempt count and the last error of each given task in one query; tasks without attempts are absent. */
+    java.util.Map<UUID, AttemptSummary> summaries(java.util.Collection<UUID> taskIds) {
+        java.util.Map<UUID, AttemptSummary> out = new java.util.HashMap<>();
+        if (taskIds.isEmpty()) {
+            return out;
+        }
+        jdbc.sql("""
+                        select task_id, count(*) as n, (array_agg(error_detail order by started_at desc, id desc))[1] as last_error
+                        from dispatch_attempt where task_id = any(:ids) group by task_id""")
+                .param("ids", taskIds.toArray(UUID[]::new))
+                .query((rs, i) -> out.put(rs.getObject("task_id", UUID.class), new AttemptSummary(rs.getInt("n"), rs.getString("last_error"))))
+                .list();
+        return out;
+    }
+
     List<AttemptRecord> forTask(UUID taskId) {
         return jdbc.sql("select * from dispatch_attempt where task_id = :t order by started_at, id").param("t", taskId)
                 .query((rs, i) -> new AttemptRecord(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("trigger"),
