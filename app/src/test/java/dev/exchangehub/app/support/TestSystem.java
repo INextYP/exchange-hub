@@ -75,6 +75,12 @@ public final class TestSystem {
         startApp();
     }
 
+    /** The read timeout the running app actually bound ({@code exchange-hub.emulator.read-timeout}). */
+    public java.time.Duration emulatorReadTimeout() {
+        return org.springframework.boot.convert.DurationStyle.detectAndParse(
+                app.getEnvironment().getRequiredProperty("exchange-hub.emulator.read-timeout"));
+    }
+
     public String appUrl() {
         return "http://localhost:" + appPort;
     }
@@ -125,8 +131,10 @@ public final class TestSystem {
         props.put("exchange-hub.emulator.base-url", emulatorUrl());
         props.put("exchange-hub.emulator.client-token", CLIENT_TOKEN);
         props.put("exchange-hub.emulator.admin-token", ADMIN_TOKEN);
-        props.put("exchange-hub.emulator.connect-timeout", "500ms");
-        props.put("exchange-hub.emulator.read-timeout", "500ms");
+        // H25: no timeout override — the harness runs with the budgets of application.yml. A 500 ms read timeout fired on a
+        // loaded machine and made sRace4 (OUTCOME_UNKNOWN, then 0 submissions seen) and sDemo1 (503 from the executions proxy)
+        // fail once; forcing a tiny timeout reproduced both exactly. The lost-response delay is derived from the bound read
+        // timeout (emulatorReadTimeout()), so changing application.yml cannot silently turn a lost response into a slow one.
         props.put("exchange-hub.inbound.hmac-secret", HMAC_SECRET);
         props.put("exchange-hub.dispatch.scheduler-enabled", "false");
         props.put("exchange-hub.inbound.scheduler-enabled", "false");
