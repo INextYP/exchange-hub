@@ -75,3 +75,15 @@ services:
       timeout: 3s
       retries: 60
       start_period: 10s
+
+  # PR7: the web UI (nginx serves the built SPA and proxies /api to the app). Open http://localhost:3000
+  web:
+    build: { context: ./web }
+    ports: ["3000:80"]
+    depends_on:
+      app: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ > /dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
