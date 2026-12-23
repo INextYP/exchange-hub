@@ -283,7 +283,7 @@ Effect of the indexes in the load run on 50000 tasks (one run each): `poll: my t
 Since the plan shows the count dominating, the list no longer counts exactly on big lists. `TaskService.list` counts at most
 `max(1000, offset + size + 1)` rows (`select count(*) from (select 1 ... limit :cap) c`). When the count stays below the cap
 it is exact (`totalExact: true`); at the cap `totalElements` is a lower bound (`totalExact: false`) and there is always one more
-page, so the pager can go on. The contract (`TaskPage.totalExact`) and the pager ("Страница 3 · всего более 1000") follow; the
+page, so the pager can go on. The contract (`TaskPage.totalExact`) and the pager ("Страница 3 · всего не менее 1000") follow; the
 action-required counter of the initiator stays exact while it is below 1000 (it counts rejected tasks, usually a handful).
 
 | Query | 50000, with the indexes | Plan |
@@ -296,7 +296,10 @@ the capped count (column "50000 capped count" of section 6): `poll: my tasks` p5
 with the indexes only, 86.8 / 126.5 without) and `poll: registry` 25.0 / 73.0 ms (was 43.6 / 103 and 127.6 / 186.2): the
 50000 polls now cost what they cost at 5000 tasks. The run is one measurement and the machine noise of tens of percent
 applies, but the direction agrees with the plans. The cost: a registry with more than 1000 matches shows "more than 1000"
-instead of a number; filters that narrow the list below the cap show the exact number again.
+instead of a number; filters that narrow the list below the cap show the exact number again. Honest limit: the cap only
+helps lists with 1000 or more matches. A selective filter with few matches still reads every row its plan reads, as the exact
+count did; the most frequent such query, the initiator's action-required counter (polled every 4 s), is not in the load
+profile and was not measured separately.
 
 Tests: `sSeed9` (a 2500-task seed: first page `totalElements` 1000, `totalExact` false, page 49 has a page 50 after it, a
 9-item filter is exact) and a Vitest test of the pager.
