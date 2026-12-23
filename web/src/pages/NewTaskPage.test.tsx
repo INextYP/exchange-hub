@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -11,7 +11,7 @@ vi.mock("../api/endpoints", () => ({
 import { api } from "../api/endpoints";
 import { ApiError } from "../api/client";
 import { makeQueryClient } from "../queryClient";
-import { KEY_REUSED_TEXT, NewTaskForm, RETRY_TEXT } from "./NewTaskPage";
+import { FORBIDDEN_TEXT, KEY_REUSED_TEXT, NewTaskForm, RESTART_WARNING, RETRY_TEXT, SESSION_TEXT } from "./NewTaskPage";
 
 const created = { task: { id: "11111111-1111-4111-8111-111111111111" }, replayed: false };
 
@@ -115,5 +115,71 @@ describe("D01 new task form", () => {
     expect(submitBtn()).toBeEnabled();
     await user.click(submitBtn());
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
+  });
+  it("locks the fields after an unanswered attempt and offers a retry and a restart", async () => {
+    vi.mocked(api.createTask).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { user } = setup();
+    await fill(user);
+    await user.click(submitBtn());
+    await screen.findByText(RETRY_TEXT);
+    expect(screen.getByLabelText("Ссылка")).toBeDisabled();
+    expect(screen.getByLabelText("Сумма")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Отправить ещё раз" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Начать заново" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Мои задания" }).length).toBeGreaterThan(0);
+  });
+
+  it("«Начать заново» clears the form, uses a NEW key and warns that the first attempt may exist", async () => {
+    vi.mocked(api.createTask).mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(created as never);
+    const { user } = setup();
+    await fill(user);
+    await user.click(submitBtn());
+    await screen.findByText(RETRY_TEXT);
+    await user.click(screen.getByRole("button", { name: "Начать заново" }));
+    expect(screen.getByLabelText("Ссылка")).toHaveValue("");
+    expect(screen.getByLabelText("Ссылка")).toBeEnabled();
+    expect(screen.getByTestId("restart-warning")).toHaveTextContent(RESTART_WARNING);
+    expect(within(screen.getByTestId("restart-warning")).getByRole("link", { name: "Мои задания" })).toHaveAttribute("href", "/tasks");
+    await fill(user, "REF-002");
+    await user.click(submitBtn());
+    await waitFor(() => expect(api.createTask).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.createTask).mock.calls[0][0]).not.toBe(vi.mocked(api.createTask).mock.calls[1][0]);
+  });
+
+  it("401 shows the session text and does not offer a retry; fields stay editable", async () => {
+    vi.mocked(api.createTask).mockRejectedValueOnce(new ApiError(401, {}));
+    const { user } = setup();
+    await fill(user);
+    await user.click(submitBtn());
+    expect(await screen.findByText(SESSION_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(RETRY_TEXT)).toBeNull();
+    expect(screen.getByLabelText("Ссылка")).toBeEnabled();
+  });
+
+  it("403 shows «Нет доступа»", async () => {
+    vi.mocked(api.createTask).mockRejectedValueOnce(new ApiError(403, {}));
+    const { user } = setup();
+    await fill(user);
+    await user.click(submitBtn());
+    expect(await screen.findByText(FORBIDDEN_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(RETRY_TEXT)).toBeNull();
+  });
+
+  it("409 shows the server message, not the retry text", async () => {
+    vi.mocked(api.createTask).mockRejectedValueOnce(new ApiError(409, { detail: "Конфликт на сервере" }));
+    const { user } = setup();
+    await fill(user);
+    await user.click(submitBtn());
+    expect(await screen.findByText("Конфликт на сервере")).toBeInTheDocument();
+    expect(screen.queryByText(RETRY_TEXT)).toBeNull();
+  });
+
+  it("IDEMPOTENCY_KEY_REUSED links to «Мои задания»", async () => {
+    vi.mocked(api.createTask).mockRejectedValueOnce(new ApiError(422, { code: "IDEMPOTENCY_KEY_REUSED" }));
+    const { user } = setup();
+    await fill(user);
+    await user.click(submitBtn());
+    await screen.findByText(KEY_REUSED_TEXT);
+    expect(screen.getByRole("link", { name: "Мои задания" })).toHaveAttribute("href", "/tasks");
   });
 });

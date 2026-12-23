@@ -129,16 +129,26 @@ class DemoController {
                 .orElseThrow(() -> ApiException.notFound("Unknown scenario " + scenarioId));
         // a clean state first: the switch of the previous scenario must not leak into this one
         JsonNode faults = emulator.resetFaults();
-        if (!s.faults().isEmpty()) {
-            faults = emulator.setFaults(s.faults());
-        }
         UUID taskId = null;
-        if (s.createsTask()) {
-            String reference = "DEMO-" + s.id().substring(0, 4) + "-" + ids.next().toString().substring(0, 6).toUpperCase();
-            taskId = tasks.createOnBehalf(DemoScenarios.DEMO_INITIATOR, CurrentUser.of(auth).username(), s.id(),
-                    DemoScenarios.taskType(), reference, DemoScenarios.taskAmount(), "Демо-сценарий " + s.id()).id();
-        } else {
-            emulator.injectGarbage();
+        try {
+            if (!s.faults().isEmpty()) {
+                faults = emulator.setFaults(s.faults());
+            }
+            if (s.createsTask()) {
+                String reference = "DEMO-" + s.id().substring(0, 4) + "-" + ids.next().toString().substring(0, 6).toUpperCase();
+                taskId = tasks.createOnBehalf(DemoScenarios.DEMO_INITIATOR, CurrentUser.of(auth).username(), s.id(),
+                        DemoScenarios.taskType(), reference, DemoScenarios.taskAmount(), "Демо-сценарий " + s.id()).id();
+            } else {
+                emulator.injectGarbage();
+            }
+        } catch (RuntimeException e) {
+            // the scenario did not start: do not leave the emulator failing for every real task
+            try {
+                emulator.resetFaults();
+            } catch (RuntimeException reset) {
+                e.addSuppressed(reset);
+            }
+            throw e;
         }
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("scenarioId", s.id());

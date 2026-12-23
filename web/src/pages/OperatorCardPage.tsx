@@ -6,6 +6,8 @@ import { ApiError } from "../api/client";
 import type { InboundMessage, TaskDetails } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
 import { DemoMarker } from "../components/DemoMarker";
+import { DemoBlock } from "../components/DemoBlock";
+import { useDemoEnabled } from "../components/Layout";
 import { ActionDialog } from "../components/ActionDialog";
 import { DECISION_LABELS, OPERATION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
 import { POLL_MS } from "../lib/polling";
@@ -24,7 +26,7 @@ const BUTTONS: Record<Dlg, string> = {
   ACKNOWLEDGE_REJECTION: "Отказ разобран",
 };
 
-function InboundRow({ m }: { m: InboundMessage }) {
+export function InboundRow({ m }: { m: InboundMessage }) {
   const notApplied = m.decision !== "APPLIED";
   return (
     <div className={`inbound ${notApplied ? "inbound-skipped" : ""}`} data-testid="inbound-message">
@@ -35,9 +37,14 @@ function InboundRow({ m }: { m: InboundMessage }) {
         <span>{m.kind ?? ""} {m.outcome ?? ""}</span>
         <span className={`chip ${notApplied ? "chip-warn" : "chip-ok"}`}>{DECISION_LABELS[m.decision] ?? m.decision}</span>
       </div>
-      {(m.decisionNote || notApplied) && (
+      {notApplied && (
         <p className="decision-note" data-testid="decision-note">
           <strong>Почему не применено:</strong> {m.decisionNote ?? DECISION_LABELS[m.decision]}
+        </p>
+      )}
+      {!notApplied && m.decisionNote && (
+        <p className="decision-note" data-testid="decision-note">
+          <strong>Примечание:</strong> {m.decisionNote}
         </p>
       )}
       <pre className="raw">{m.rawBody}</pre>
@@ -48,8 +55,10 @@ function InboundRow({ m }: { m: InboundMessage }) {
 export function OperatorCardPage() {
   const { taskId = "" } = useParams();
   const qc = useQueryClient();
-  const [dlg, setDlg] = useState<Dlg | null>(null);
+  // version of the task at the moment the dialog was opened: the optimistic lock must use it, not a later poll
+  const [dlg, setDlg] = useState<{ kind: Dlg; version: number } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const demoEnabled = useDemoEnabled();
   const q = useQuery({
     queryKey: ["operator", "task", taskId],
     queryFn: () => api.getDetails(taskId),
@@ -75,8 +84,7 @@ export function OperatorCardPage() {
   const t = d.task;
   const allowed = new Set(d.allowedActions ?? []);
 
-  async function run(kind: Dlg, comment: string) {
-    const v = t.version;
+  async function run(kind: Dlg, comment: string, v: number) {
     switch (kind) {
       case "RETRY":
         await api.retryTask(taskId, v, comment);
@@ -110,6 +118,7 @@ export function OperatorCardPage() {
           {OPERATION_LABELS[t.operationType]} · {t.reference}
         </h1>
         <DemoMarker task={t} />
+        {t.demoScenario && demoEnabled && <DemoBlock taskId={t.id} scenario={t.demoScenario} />}
         <div className="status-line">
           <span className="chip">{STATE_LABELS[t.state]}</span>
           <StatusBadge status={t.userStatus} />
@@ -163,7 +172,7 @@ export function OperatorCardPage() {
           {(Object.keys(BUTTONS) as Dlg[])
             .filter((k) => allowed.has(k))
             .map((k) => (
-              <button key={k} type="button" className={k === "CLOSE_MANUALLY" ? "danger" : "primary"} onClick={() => setDlg(k)}>
+              <button key={k} type="button" className={k === "CLOSE_MANUALLY" ? "danger" : "primary"} onClick={() => setDlg({ kind: k, version: t.version })}>
                 {BUTTONS[k]}
               </button>
             ))}
@@ -244,42 +253,42 @@ export function OperatorCardPage() {
         </table>
       </div>
 
-      {dlg === "CLOSE_MANUALLY" && (
+      {dlg?.kind === "CLOSE_MANUALLY" && (
         <ActionDialog
           title="Закрыть вручную"
           commentLabel="Причина"
           confirmLabel="Закрыть вручную"
           danger
-          onConfirm={(c) => run("CLOSE_MANUALLY", c)}
+          onConfirm={(c) => run("CLOSE_MANUALLY", c, dlg.version)}
           onClose={() => setDlg(null)}
           onStale={refetch}
         >
           <p data-testid="close-text">{CLOSE_TEXT}</p>
         </ActionDialog>
       )}
-      {dlg === "RETRY" && (
+      {dlg?.kind === "RETRY" && (
         <ActionDialog
           title="Повторить сейчас"
           commentLabel="Комментарий (необязательно)"
           minLength={0}
           confirmLabel="Повторить"
-          onConfirm={(c) => run("RETRY", c)}
+          onConfirm={(c) => run("RETRY", c, dlg.version)}
           onClose={() => setDlg(null)}
           onStale={refetch}
         >
           <p>Для принятого задания это запрос статуса, а не повторная отправка.</p>
         </ActionDialog>
       )}
-      {dlg && dlg !== "CLOSE_MANUALLY" && dlg !== "RETRY" && (
+      {dlg && dlg.kind !== "CLOSE_MANUALLY" && dlg.kind !== "RETRY" && (
         <ActionDialog
-          title={BUTTONS[dlg]}
-          confirmLabel={BUTTONS[dlg]}
-          onConfirm={(c) => run(dlg, c)}
+          title={BUTTONS[dlg.kind]}
+          confirmLabel={BUTTONS[dlg.kind]}
+          onConfirm={(c) => run(dlg.kind, c, dlg.version)}
           onClose={() => setDlg(null)}
           onStale={refetch}
         >
-          {dlg === "KEEP_CLOSED" && <p>Оставить закрытым можно, только если полученный результат — отказ.</p>}
-          {dlg === "ACCEPT_EXTERNAL_RESULT" && <p>Задание перейдёт в состояние по полученному внешнему результату.</p>}
+          {dlg.kind === "KEEP_CLOSED" && <p>Оставить закрытым можно, только если полученный результат — отказ.</p>}
+          {dlg.kind === "ACCEPT_EXTERNAL_RESULT" && <p>Задание перейдёт в состояние по полученному внешнему результату.</p>}
         </ActionDialog>
       )}
     </div>

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api/endpoints";
 import { ApiError } from "./api/client";
 import type { CurrentUser } from "./api/types";
+import { clearDemoRuns } from "./lib/demoRuns";
 
 type AuthState = {
   user: CurrentUser | null;
@@ -30,7 +31,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   // Forget data of the previous user but keep the "me" query the provider observes.
-  const dropOtherQueries = () => qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+  const dropOtherQueries = () => {
+    clearDemoRuns();
+    qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+  };
 
   const value: AuthState = {
     user: q.data ?? null,

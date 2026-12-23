@@ -5,46 +5,26 @@ import { api } from "../api/endpoints";
 import { ApiError } from "../api/client";
 import type { DemoFaults, DemoScenario, DemoScenarioRun } from "../api/types";
 import { actionErrorText } from "../lib/errors";
-import { POLL_MS } from "../lib/polling";
+import { DemoBlock } from "../components/DemoBlock";
+import { loadDemoRun, saveDemoRun } from "../lib/demoRuns";
 
-function Executions({ taskId }: { taskId: string }) {
-  const q = useQuery({
-    queryKey: ["demo", "executions", taskId],
-    queryFn: () => api.demoExecutions(taskId),
-    refetchInterval: POLL_MS,
-    retry: false,
-  });
-  if (q.isError) return <p className="muted">Счётчик исполнений у эмулятора пока недоступен.</p>;
-  if (!q.data) return <p className="muted">Счётчик исполнений загружается…</p>;
-  return (
-    <p data-testid="execution-counter">
-      Эмулятор сообщает: исполнений <strong>{q.data.executionCount}</strong>, отправок <strong>{q.data.submissions}</strong>
-      {q.data.executedAt ? ` (исполнено ${new Date(q.data.executedAt).toLocaleString("ru-RU")})` : ""}. Операция исполняется не больше
-      одного раза, сколько бы раз ни приходила отправка.
-    </p>
-  );
-}
+export const ONE_AT_A_TIME =
+  "Запускайте сценарии по одному и дождитесь итога предыдущего: сбой срабатывает на ближайшей отправке.";
 
 function ScenarioCard({ s }: { s: DemoScenario }) {
   const qc = useQueryClient();
-  const [run, setRun] = useState<DemoScenarioRun | null>(null);
+  const [run, setRun] = useState<DemoScenarioRun | null>(() => loadDemoRun(s.id));
   const [error, setError] = useState<string | null>(null);
-  const [forgotten, setForgotten] = useState(false);
   const exec = useMutation({
     mutationFn: () => api.runDemoScenario(s.id),
     onSuccess: (r) => {
       setRun(r);
+      saveDemoRun(s.id, r);
       setError(null);
-      setForgotten(false);
       void qc.invalidateQueries({ queryKey: ["demo", "faults"] });
       void qc.invalidateQueries({ queryKey: ["queue"] });
       void qc.invalidateQueries({ queryKey: ["counter"] });
     },
-    onError: (e) => setError(actionErrorText(e)),
-  });
-  const forget = useMutation({
-    mutationFn: (taskId: string) => api.forgetDemoOperation(taskId),
-    onSuccess: () => setForgotten(true),
     onError: (e) => setError(actionErrorText(e)),
   });
   return (
@@ -52,6 +32,7 @@ function ScenarioCard({ s }: { s: DemoScenario }) {
       <h2>{s.title}</h2>
       <p className="muted">Демонстрирует {s.decision}</p>
       <p>{s.description}</p>
+      <p className="muted" data-testid="one-at-a-time">{ONE_AT_A_TIME}</p>
       <button type="button" className="primary" onClick={() => exec.mutate()} disabled={exec.isPending}>
         {exec.isPending ? "Запускаем…" : "Запустить"}
       </button>
@@ -74,19 +55,7 @@ function ScenarioCard({ s }: { s: DemoScenario }) {
               <p>
                 <Link to={`/operator/tasks/${run.taskId}`}>Открыть карточку созданного задания</Link>
               </p>
-              <Executions taskId={run.taskId} />
-              {s.id === "MISSING_EXTERNALLY" && (
-                <div className="actions">
-                  <button type="button" onClick={() => forget.mutate(run.taskId!)} disabled={forget.isPending || forgotten}>
-                    Забыть во внешней системе
-                  </button>
-                  {forgotten && (
-                    <span>
-                      Готово. Теперь <Link to="/reconciliation">запустите сверку</Link>.
-                    </span>
-                  )}
-                </div>
-              )}
+              <DemoBlock taskId={run.taskId} scenario={s.id} />
             </>
           )}
           {s.id === "GARBAGE_MESSAGE" && (

@@ -13,7 +13,11 @@ const AMOUNT_RE = /^[0-9]{1,8}(\.[0-9]{1,2})?$/;
 export const KEY_REUSED_TEXT =
   "Эта форма уже отправлена с другими данными; откройте форму заново.";
 export const RETRY_TEXT =
-  "Не удалось получить ответ. Нажмите «Отправить» ещё раз: повтор уйдёт с тем же ключом, задание не создастся дважды.";
+  "Не удалось получить ответ. Нажмите «Отправить ещё раз»: повтор уйдёт с тем же ключом, задание не создастся дважды.";
+export const RESTART_WARNING =
+  "Предыдущая попытка могла создать задание. Прежде чем отправлять снова, проверьте список заданий.";
+export const SESSION_TEXT = "Сессия истекла. Войдите заново.";
+export const FORBIDDEN_TEXT = "Нет доступа";
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -42,6 +46,10 @@ export function NewTaskForm({ prefill, onCreated }: NewTaskFormProps) {
   const [comment, setComment] = useState(prefill?.comment ?? "");
   const [error, setError] = useState<string | null>(null);
   const [keyReused, setKeyReused] = useState(false);
+  // An attempt went out and no answer came back (network error / 5xx): the task may exist already.
+  // The fields are locked so a retry is exactly the same request under the same key.
+  const [unanswered, setUnanswered] = useState(false);
+  const [restarted, setRestarted] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<string[]>([]);
 
   const refOk = REF_RE.test(reference);
@@ -70,21 +78,31 @@ export function NewTaskForm({ prefill, onCreated }: NewTaskFormProps) {
     mutationFn: () => api.createTask(key, input),
     onSuccess: (res) => {
       setKey(newUuid()); // next task, next key
+      setUnanswered(false);
+      setRestarted(false);
       void qc.invalidateQueries({ queryKey: ["tasks"] });
       void qc.invalidateQueries({ queryKey: ["counter"] });
       onCreated(res.task.id);
     },
     onError: (e) => {
       setFieldErrors([]);
-      if (e instanceof ApiError && e.status === 422 && e.code === "IDEMPOTENCY_KEY_REUSED") {
+      setUnanswered(false);
+      if (!(e instanceof ApiError) || e.status >= 500) {
+        // network error or 5xx: keep the key, the retry is the same request
+        setUnanswered(true);
+        setError(RETRY_TEXT);
+      } else if (e.status === 401) {
+        setError(SESSION_TEXT); // the query client signs out and RequireAuth opens the login page
+      } else if (e.status === 403) {
+        setError(FORBIDDEN_TEXT);
+      } else if (e.status === 422 && e.code === "IDEMPOTENCY_KEY_REUSED") {
         setKeyReused(true);
         setError(KEY_REUSED_TEXT);
-      } else if (e instanceof ApiError && (e.status === 422 || e.status === 400)) {
+      } else if (e.status === 422 || e.status === 400) {
         setError(e.detail ?? "Проверьте поля формы.");
         setFieldErrors(e.errors.map((x) => `${x.field ?? ""}: ${x.message ?? ""}`));
       } else {
-        // network error or 5xx: keep the key, the retry is the same request
-        setError(RETRY_TEXT);
+        setError(e.detail ?? e.message);
       }
     },
   });
@@ -103,11 +121,31 @@ export function NewTaskForm({ prefill, onCreated }: NewTaskFormProps) {
     create.reset();
   }
 
+  /** New key and an empty form: only after the user was warned the previous attempt may exist. */
+  function startOver() {
+    reopen();
+    setUnanswered(false);
+    setRestarted(true);
+    setOperationType("ISSUE_CERTIFICATE");
+    setReference("");
+    setAmount("");
+    setComment("");
+  }
+
   const hints = similar.data ?? [];
 
   return (
     <form className="card form" onSubmit={submit} noValidate>
       <h1>Новое задание</h1>
+      {restarted && (
+        <div className="banner banner-warning" data-testid="restart-warning" role="status">
+          <p>{RESTART_WARNING}</p>
+          <p>
+            <Link to="/tasks">Мои задания</Link>
+          </p>
+        </div>
+      )}
+      <fieldset className="plain" disabled={unanswered} data-testid="form-fields">
       <label className="field">
         <span>Тип операции</span>
         <select value={operationType} onChange={(e) => setOperationType(e.target.value as OperationType)} aria-label="Тип операции">
@@ -132,6 +170,7 @@ export function NewTaskForm({ prefill, onCreated }: NewTaskFormProps) {
         <span>Комментарий (необязательно)</span>
         <textarea value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Комментарий" rows={3} maxLength={500} />
       </label>
+      </fieldset>
 
       {hints.length > 0 && (
         <div className="banner banner-info" data-testid="similar-hint" role="status">
@@ -151,15 +190,30 @@ export function NewTaskForm({ prefill, onCreated }: NewTaskFormProps) {
             <p key={f}>{f}</p>
           ))}
           {keyReused && (
+            <p>
+              <Link to="/tasks">Мои задания</Link>: возможно, первое задание уже создано.
+            </p>
+          )}
+          {keyReused && (
             <button type="button" onClick={reopen}>
               Открыть форму заново
             </button>
+          )}
+          {unanswered && (
+            <>
+              <p>
+                Если начать заново, ключ будет новым: {RESTART_WARNING.toLowerCase()} <Link to="/tasks">Мои задания</Link>
+              </p>
+              <button type="button" onClick={startOver} disabled={create.isPending}>
+                Начать заново
+              </button>
+            </>
           )}
         </div>
       )}
 
       <button type="submit" className="primary" disabled={!valid || create.isPending || keyReused}>
-        {create.isPending ? "Отправляем…" : "Отправить"}
+        {create.isPending ? "Отправляем…" : unanswered ? "Отправить ещё раз" : "Отправить"}
       </button>
     </form>
   );
