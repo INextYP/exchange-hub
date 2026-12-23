@@ -24,6 +24,9 @@ EMU_DB="emulator$SUF"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 RUN="$ROOT/build/load-run"
 mkdir -p "$RUN"
+APP_JAR=$(ls "$ROOT"/app/build/libs/app-*.jar 2>/dev/null | grep -v -- -plain | head -1 || true)
+EMU_JAR=$(ls "$ROOT"/emulator/build/libs/emulator-*.jar 2>/dev/null | grep -v -- -plain | head -1 || true)
+if [ -z "$APP_JAR" ] || [ -z "$EMU_JAR" ]; then echo "no jars: run  ./gradlew :app:bootJar :emulator:bootJar  first" >&2; exit 1; fi
 psqlc() { psql -h localhost -p "$PGPORT" -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 
 PIDS=()
@@ -44,13 +47,13 @@ export SPRING_PROFILES_ACTIVE=demo
 
 EMULATOR_PORT=$EMU_PORT EMULATOR_DB_URL="jdbc:postgresql://localhost:$PGPORT/$EMU_DB" EMULATOR_DB_USER=postgres EMULATOR_DB_PASSWORD= \
   EMULATOR_CALLBACK_URL="http://localhost:$APP_PORT/api/inbound/results" \
-  java -jar "$ROOT/emulator/build/libs/emulator-0.1.0-SNAPSHOT.jar" >"$RUN/emulator.log" 2>&1 &
+  java -jar "$EMU_JAR" >"$RUN/emulator.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 60); do curl -fsS "http://localhost:$EMU_PORT/actuator/health" >/dev/null 2>&1 && break; sleep 1; done
 
 APP_PORT=$APP_PORT APP_DB_URL="jdbc:postgresql://localhost:$PGPORT/$APP_DB" APP_DB_USER=postgres APP_DB_PASSWORD= \
   EMULATOR_BASE_URL="http://localhost:$EMU_PORT" DEMO_SEED_TASKS=$SEED \
-  java -jar "$ROOT/app/build/libs/app-0.1.0-SNAPSHOT.jar" >"$RUN/app.log" 2>&1 &
+  java -jar "$APP_JAR" >"$RUN/app.log" 2>&1 &
 PIDS+=($!)
 # the seed runs after the web server is up: wait for its log line, not for the health endpoint
 for _ in $(seq 600); do grep -q "Demo seed" "$RUN/app.log" 2>/dev/null && break; sleep 1; done
