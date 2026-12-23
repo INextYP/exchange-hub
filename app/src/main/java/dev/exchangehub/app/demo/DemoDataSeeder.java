@@ -49,9 +49,11 @@ class DemoDataSeeder implements ApplicationRunner {
     private final Clock clock;
     private final TransactionTemplate tx;
     private final String hmacSecret;
+    private final DemoSeedHealthIndicator health;
 
     DemoDataSeeder(DemoProperties props, JdbcTemplate jdbc, EmulatorAdmin emulator, Clock clock, PlatformTransactionManager tm,
-                   @Value("${exchange-hub.inbound.hmac-secret:}") String hmacSecret) {
+                   DemoSeedHealthIndicator health, @Value("${exchange-hub.inbound.hmac-secret:}") String hmacSecret) {
+        this.health = health;
         this.props = props;
         this.jdbc = jdbc;
         this.emulator = emulator;
@@ -60,42 +62,78 @@ class DemoDataSeeder implements ApplicationRunner {
         this.hmacSecret = hmacSecret;
     }
 
+    /** Runs the seed and reports to {@code /actuator/health} (component {@code demoSeed}): DOWN until this returns. */
     @Override
     public void run(ApplicationArguments args) {
+        try {
+            if (seed()) {
+                health.done();
+            } else {
+                health.failed();
+            }
+        } catch (RuntimeException e) {
+            LOG.error("Demo seed failed unexpectedly: {}", e.toString());
+            health.failed();
+        }
+    }
+
+    /** @return false when the seed failed or is incomplete; a skip is not a failure */
+    private boolean seed() {
         int n = props.seedTasks();
         if (n <= 0) {
-            return;
+            return true;
         }
         Long existing = jdbc.queryForObject("select count(*) from tasks", Long.class);
         if (existing != null && existing > 0) {
             LOG.info("Demo seed skipped: the database already has {} tasks", existing);
-            return;
+            return true;
         }
         List<SeedPlanner.User> initiators = jdbc.query("select id, username from users where role = 'INITIATOR' order by username",
                 (rs, i) -> new SeedPlanner.User(rs.getObject("id", UUID.class), rs.getString("username")));
         if (initiators.isEmpty()) {
             LOG.warn("Demo seed skipped: no initiators in the database (exchange-hub.identity.seed-demo-users is off)");
-            return;
+            return true;
         }
         long started = System.nanoTime();
+        SeedPlanner.Plan plan = SeedPlanner.plan(n, clock.instant(), initiators, hmacSecret, new java.util.Random(props.seedRandom()));
+        List<Map<String, Object>> ops = plan.emulatorOperations;
+        // Executed operations first, the app's rows next, and only then the operations the emulator still has to execute:
+        // it would complete those within a second and call the app back, and a callback for a task that is not written yet
+        // would end in the quarantine.
+        List<Map<String, Object>> executed = ops.stream().filter(o -> !"RECEIVED".equals(o.get("status"))).toList();
+        List<Map<String, Object>> inFlight = ops.stream().filter(o -> "RECEIVED".equals(o.get("status"))).toList();
+        long rows;
+        long emulatorMs;
         try {
-            SeedPlanner.Plan plan = SeedPlanner.plan(n, clock.instant(), initiators, hmacSecret, new java.util.Random(props.seedRandom()));
-            List<Map<String, Object>> ops = plan.emulatorOperations;
-            // Executed operations first, the app's rows next, and only then the operations the emulator still has to execute:
-            // it would complete those within a second and call the app back, and a callback for a task that is not written yet
-            // would end in the quarantine.
-            List<Map<String, Object>> executed = ops.stream().filter(o -> !"RECEIVED".equals(o.get("status"))).toList();
-            List<Map<String, Object>> inFlight = ops.stream().filter(o -> "RECEIVED".equals(o.get("status"))).toList();
             seedEmulator(executed);
-            long emulatorMs = (System.nanoTime() - started) / 1_000_000;
-            long rows = tx.execute(s -> write(plan));
-            seedEmulator(inFlight);
-            LOG.info("Demo seed: {} tasks, {} rows in the app database, {} operations in the emulator, {} ms (emulator part {} ms before the app rows)", plan.tasks, rows,
-                    ops.size(), (System.nanoTime() - started) / 1_000_000, emulatorMs);
+            emulatorMs = (System.nanoTime() - started) / 1_000_000;
+            rows = tx.execute(s -> write(plan));
         } catch (RuntimeException e) {
-            // the app stays usable; if it failed before the app rows were written, the next start tries again
-            LOG.error("Demo seed failed (the tasks table is {} after it): {}", jdbc.queryForObject("select count(*) from tasks", Long.class) == 0 ? "still empty" : "filled", e.toString());
+            // the app database is untouched (one transaction); the emulator may already have the executed operations, which is
+            // harmless: the keys are fixed and the next start writes the same content
+            LOG.error("Demo seed failed, nothing was written to the app database, the next start tries again: {}", e.toString());
+            return false;
         }
+        RuntimeException last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) { // idempotent in the emulator (existing keys are ignored)
+            try {
+                seedEmulator(inFlight);
+                last = null;
+                break;
+            } catch (RuntimeException e) {
+                last = e;
+            }
+        }
+        if (last != null) {
+            LOG.error("Demo seed INCOMPLETE: the app database has {} tasks, but the emulator did not receive {} in-flight operations ({}). "
+                    + "Those tasks will show up as missing externally in a reconciliation. Recovery: drop both databases and start again, "
+                    + "or fix the emulator and send them once more through its POST /api/v1/admin/seed (existing keys are ignored).",
+                    plan.tasks, inFlight.size(), last.toString());
+            return false;
+        }
+        LOG.info("Demo seed: {} tasks, {} rows in the app database, {} operations in the emulator, {} ms (emulator part {} ms before the app rows)", plan.tasks, rows,
+                ops.size(), (System.nanoTime() - started) / 1_000_000, emulatorMs);
+        return true;
     }
 
     private void seedEmulator(List<Map<String, Object>> ops) {

@@ -157,6 +157,16 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
+    void sSeed8_healthComponentDemoSeedIsUpWhenTheSeedIsDone() {
+        startSeeded(N);
+        Api.Res h = Api.anonymous().get("/actuator/health");
+        assertThat(h.status()).as("%s", h).isEqualTo(200);
+        assertThat(h.at("/components/demoSeed/status").asString()).isEqualTo("UP");
+        system.restartApp(Map.of("exchange-hub.demo.seed-tasks", "50")); // without the demo profile there is no such component
+        assertThat(Api.anonymous().get("/actuator/health").at("/components/demoSeed").isMissingNode()).isTrue();
+    }
+
+    @Test
     void sSeed6_noSeededStatusCheckIsDueBeforeTheEmulatorHasItsOperations() {
         startSeeded(N);
 
