@@ -51,6 +51,8 @@ public final class TestSystem {
     public final FixedRandom random = new FixedRandom(0.0);
     public final TestFaults.Dispatch dispatchFaults = new TestFaults.Dispatch();
     public final TestFaults.Inbound inboundFaults = new TestFaults.Inbound();
+    /** The reconciliation job waits here until a test runs it (see {@link ManualExecutor}). */
+    public final ManualExecutor reconciliationJobs = new ManualExecutor();
     public final int appPort;
     public final int emulatorPort;
     private final TestDatabases.Db appDb;
@@ -148,6 +150,7 @@ public final class TestSystem {
                     ctx.getBeanFactory().registerSingleton("testRandom", random);
                     ctx.getBeanFactory().registerSingleton("testDispatchFaults", dispatchFaults);
                     ctx.getBeanFactory().registerSingleton("testInboundFaults", inboundFaults);
+                    ctx.getBeanFactory().registerSingleton("reconciliationExecutor", reconciliationJobs);
                 })
                 .run(props.entrySet().stream().map(e -> "--" + e.getKey() + "=" + e.getValue()).toArray(String[]::new));
     }
@@ -217,6 +220,7 @@ public final class TestSystem {
     // ---- per-test reset ---------------------------------------------------------------------------------
 
     public void reset() {
+        reconciliationJobs.runAll(); // a job a test left queued still holds the run guard of the database: let it finish and release it
         clock.set(START);
         random.set(0.0);
         dispatchFaults.reset();

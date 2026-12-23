@@ -198,7 +198,7 @@ class OperatorActionsAcceptanceTest extends AcceptanceTest {
         assertThat(ack.status()).as("%s", ack).isEqualTo(200);
 
         assertThat(emulator.forget(forgotten).status()).isEqualTo(204);
-        JsonNode row = list(op.post("/api/reconciliation/runs", null).at("/items")).stream()
+        JsonNode row = list(runReconciliation().at("/items")).stream()
                 .filter(i -> i.get("taskId").asString().equals(forgotten.toString())).findFirst().orElseThrow();
         Api.Res item = op.post("/api/reconciliation/items/" + row.get("id").asString() + "/actions",
                 Map.of("action", "RETRY_SEND", "expectedVersion", row.get("taskVersion").asLong(), "comment", "Аудит: повторная отправка по сверке"));

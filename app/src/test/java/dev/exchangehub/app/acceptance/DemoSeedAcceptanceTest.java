@@ -138,9 +138,7 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
     void sSeed5_reconciliationOverTheSeedFindsExactlyTheDeliberateDiscrepancies() {
         startSeeded(N);
 
-        Api.Res r = Api.as("operator1").post("/api/reconciliation/runs", null);
-        assertThat(r.status()).as("%s", r).isEqualTo(201);
-        JsonNode run = r.json();
+        JsonNode run = runReconciliation();
         assertThat(run.get("checked").asLong()).as("unfinished, flagged, unverified closed and final of the last 24 hours").isGreaterThan(9);
 
         Map<String, Long> types = new TreeMap<>();
@@ -213,6 +211,11 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
         Api.Res s = Api.as("supervisor1").get("/api/operator/integration-status");
         assertThat(s.status()).as("%s", s).isEqualTo(200);
         assertThat(s.at("/demoSeedFailure").asString()).contains("nothing was written");
+
+        // H30: an initiator cannot read the integration status, but sees the same explanation on /api/auth/me instead of a bare empty list
+        Api.Res me = Api.as("initiator1").get("/api/auth/me");
+        assertThat(me.status()).as("%s", me).isEqualTo(200);
+        assertThat(me.at("/systemNotice").asString()).contains("nothing was written");
     }
 
     @Test
@@ -252,8 +255,6 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
         assertThat(app("select count(*) from inbound_message where status = 'QUARANTINED'")).isEqualTo(8);
         assertThat(app("select count(*) from inbound_message where quarantine_reason = 'UNKNOWN_OPERATION'")).isEqualTo(2);
 
-        Api.Res r = Api.as("operator1").post("/api/reconciliation/runs", null);
-        assertThat(r.status()).as("%s", r).isEqualTo(201);
-        assertThat(list(r.at("/items"))).as("exactly the deliberate ones, after the dispatcher has done its work").hasSize(9);
+        assertThat(list(runReconciliation().at("/items"))).as("exactly the deliberate ones, after the dispatcher has done its work").hasSize(9);
     }
 }
