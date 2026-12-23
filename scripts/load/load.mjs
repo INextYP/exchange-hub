@@ -211,6 +211,8 @@ async function main() {
   for (let i = 0; i < CFG.operators; i++) plan.push(['operator1', operator]);
   for (let i = 0; i < CFG.supervisors; i++) plan.push(['supervisor1', supervisor]);
   for (const [user, fn] of plan) sessions.push([await Session.login(user), fn]);
+  // "latest reconciliation" answers 404 until a run exists; one unmeasured run before the start, like an operator's first action of the day
+  await sessions.find(([s]) => s.user === 'operator1')[0].post(null, '/api/reconciliation/runs');
 
   const started = Date.now();
   measureFrom = started + CFG.warmup * 1000;
