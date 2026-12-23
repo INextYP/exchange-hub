@@ -10,8 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** Fixture files that contain made-up local paths on purpose (tests of the agent-log sanitizer and of this check). */
-export const ALLOWED = [/^tools\/agent-log\/test\//, /^tools\/ci\/test\/no-local-paths\.test\.mjs$/];
+/** Files that contain made-up local paths or the patterns on purpose (agent-log sanitizer tests, this check and its test). */
+export const ALLOWED = [/^tools\/agent-log\/test\//, /^tools\/ci\/test\/no-local-paths\.test\.mjs$/, /^tools\/ci\/no-local-paths\.mjs$/];
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
