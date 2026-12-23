@@ -17,7 +17,8 @@ final class DemoScenarios {
     static final String DEMO_INITIATOR = "initiator1";
     /** Added to the app's read timeout (H25), so the answer to the submit is really lost whatever the timeout is configured to. */
     static final long LOSE_RESPONSE_MARGIN_MS = 1_000;
-    static final int RESULT_DELAY_MS = 60_000;
+    /** A few seconds: long enough to see «Принято внешней системой» with the hint, short enough for the 5-minute walk (H27). */
+    static final int RESULT_DELAY_MS = 15_000;
     /** Long enough for the operator to close the task manually before the real result arrives. */
     static final int EXECUTION_DELAY_MANUAL_CLOSE_MS = 120_000;
     /** Long enough to see «Принято» and press «forget» before the operation would execute. */
@@ -48,11 +49,11 @@ final class DemoScenarios {
                     faults("duplicateDeliveryNext", 1), true,
                     "Следующее сообщение придёт дважды. Откройте карточку задания и смотрите входящие."),
             new Scenario("DELAYED_RESULT", "Результат приходит с задержкой", "D02",
-                    "Внешняя система приняла задание, но результат придёт только через минуту. До результата «Выполнено» не показывается.",
+                    "Внешняя система приняла задание, но результат придёт только секунд через 15. До результата «Выполнено» не показывается.",
                     List.of("Экран инициатора: «Принято внешней системой» и подсказка рядом",
-                            "Через минуту статус становится «Выполнено»"),
+                            "Секунд через 15 статус становится «Выполнено»"),
                     faults("resultDelayMs", RESULT_DELAY_MS), true,
-                    "Результат будет примерно через минуту. Откройте задание у инициатора: пока там «Принято внешней системой»."),
+                    "Результат будет секунд через 15. Откройте задание у инициатора: пока там «Принято внешней системой»."),
             new Scenario("REJECTED", "Внешняя система отклонила задание", "D01/D02",
                     "Содержимое отклонено окончательно. Инициатор видит, что нужно его действие, а не «ошибку».",
                     List.of("Задание «Не выполнено — нужно ваше действие»",
