@@ -167,19 +167,28 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
-    void sSeed6_noSeededStatusCheckIsDueBeforeTheEmulatorHasItsOperations() {
-        startSeeded(N);
+    void sSeed6_theDispatcherClaimsNothingWhileTheGateIsClosedAndWorksAfterRelease() {
+        // H29, review PR8 #5030728438: the seed closes the gate and opens it when it is done; closed, the real dispatcher claims nothing
+        startSeeded(1000);
+        var gate = system.app().getBean(dev.exchangehub.app.dispatch.DispatchGate.class);
+        assertThat(gate.isOpen()).as("the seed has finished, the gate is open").isTrue();
+        long pending = app("select count(*) from tasks where state = 'PENDING_DISPATCH'");
+        assertThat(pending).isPositive();
 
-        // review PR8 #5030728438: the emulator part of the in-flight operations is written after the app rows, so the
-        // dispatcher must not be able to ask about them in that window (a NOT_FOUND would make T17 of a healthy task)
-        assertThat(app("select count(*) from dispatch_outbox where kind = 'STATUS_CHECK' and trigger = 'RESULT_TIMEOUT' and state = 'PENDING'")).isPositive();
-        assertThat(app("select count(*) from dispatch_outbox where kind = 'STATUS_CHECK' and trigger = 'RESULT_TIMEOUT' and state = 'PENDING' and next_attempt_at < ?::timestamptz",
-                system.clock.instant().plus(java.time.Duration.ofMinutes(2)).toString())).isZero();
+        gate.close();
+        try {
+            assertThat(system.dispatchOnly()).as("a pass over due records with the gate closed").isZero();
+            assertThat(app("select count(*) from tasks where state = 'PENDING_DISPATCH'")).isEqualTo(pending);
+        } finally {
+            gate.release();
+        }
+        assertThat(system.dispatchOnly()).as("after the release the same pass works").isPositive();
+        assertThat(app("select count(*) from tasks where state = 'PENDING_DISPATCH'")).isLessThan(pending);
     }
 
     @Test
     void sSeed7_theDispatcherAndTheEmulatorRunningOverTheSeedFinishTheInFlightTasksAndLeaveNothingBehind() {
-        startSeeded(N);
+        startSeeded(1000);
         long inFlight = app("select count(*) from tasks where state in ('PENDING_DISPATCH', 'OUTCOME_UNKNOWN', 'ACCEPTED') and reference not like 'RECON-%'");
         assertThat(inFlight).isPositive();
 

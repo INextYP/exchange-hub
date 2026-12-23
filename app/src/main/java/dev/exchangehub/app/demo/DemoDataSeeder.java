@@ -1,5 +1,6 @@
 package dev.exchangehub.app.demo;
 
+import dev.exchangehub.app.dispatch.DispatchGate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -26,7 +27,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Demo fixture loader (spec §11, PR8): in the {@code demo} profile, when the tasks table is empty, seeds
  * {@code exchange-hub.demo.seed-tasks} tasks into both databases: the executed operations into the emulator (admin API, keys
  * are deterministic so a repeat is harmless), then the app's own tables in one transaction, then the operations the emulator still
- * has to execute (their callbacks need the tasks to exist).
+ * has to execute (their callbacks need the tasks to exist). The dispatcher gate ({@link DispatchGate}) is closed while this runs, so
+ * the dispatcher touches no seeded task before the emulator has all its operations (H29).
  *
  * <p>This is a fixture loader, not a business flow: it writes rows with plain batched SQL in the app's tables (tasks,
  * outbox, attempts, inbound and processed messages, audit) and deliberately bypasses the state machine, which would be
@@ -50,10 +52,15 @@ class DemoDataSeeder implements ApplicationRunner {
     private final TransactionTemplate tx;
     private final String hmacSecret;
     private final DemoSeedHealthIndicator health;
+    private final DispatchGate gate;
 
     DemoDataSeeder(DemoProperties props, JdbcTemplate jdbc, EmulatorAdmin emulator, Clock clock, PlatformTransactionManager tm,
-                   DemoSeedHealthIndicator health, @Value("${exchange-hub.inbound.hmac-secret:}") String hmacSecret) {
+                   DemoSeedHealthIndicator health, DispatchGate gate, @Value("${exchange-hub.inbound.hmac-secret:}") String hmacSecret) {
         this.health = health;
+        this.gate = gate;
+        if (props.seedTasks() > 0) {
+            gate.close(); // from bean creation, i.e. before the scheduler starts; opened in run() whatever happens
+        }
         this.props = props;
         this.jdbc = jdbc;
         this.emulator = emulator;
@@ -74,6 +81,8 @@ class DemoDataSeeder implements ApplicationRunner {
         } catch (RuntimeException e) {
             LOG.error("Demo seed failed unexpectedly: {}", e.toString());
             health.failed();
+        } finally {
+            gate.release(); // done, skipped or failed: the dispatcher may go on
         }
     }
 
