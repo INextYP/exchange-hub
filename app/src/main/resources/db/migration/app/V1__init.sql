@@ -58,6 +58,9 @@ create index ix_tasks_attention on tasks (attention_since) where attention_requi
 create index ix_tasks_discrepancy on tasks (updated_at) where discrepancy;
 create index ix_tasks_similar on tasks (initiator_id, content_hash, created_at desc);
 create index ix_tasks_reference on tasks (reference text_pattern_ops);
+-- PR8 (H25): the registry and the polling lists sort by updated_at; without these a list of 50000 tasks was sorted on every poll
+create index ix_tasks_initiator_updated on tasks (initiator_id, updated_at desc, id);
+create index ix_tasks_updated on tasks (updated_at desc, id);
 
 -- dispatch (transactional outbox, ADR-0002) ---------------------------------------------------------
 create table dispatch_outbox (
