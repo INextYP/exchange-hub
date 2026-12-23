@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -93,9 +94,12 @@ class FaultInjectionIsTestOnlyTest {
                     }
                 }
                 assertThat(routes).as("the scan must see the routes, or it proves nothing").contains("/api/inbound/results");
-                // H21: /api/demo/* is the operator's proxy to the EMULATOR's fault switches (contract, DEMO_ENABLED, audited); it cannot
-                // reach the app's own crash points. Every other route must stay free of fault/inject words.
-                assertThat(routes).as(run.getValue()).filteredOn(r -> !r.startsWith("/api/demo/"))
+                // H21: exactly these contract routes proxy the EMULATOR's fault switches (OPERATOR only, 404 DEMO_DISABLED unless
+                // DEMO_ENABLED — S-DEMO-2, audited); they cannot reach the app's own crash points. The list is exact, not a prefix:
+                // any other route with a fault/inject word, under /api/demo or not, still fails the test.
+                Set<String> emulatorFaultProxies = Set.of("/api/demo/faults", "/api/demo/faults/reset", "/api/demo/inject-garbage");
+                assertThat(routes).as("the proxy routes must exist where the scan looks").containsAll(emulatorFaultProxies);
+                assertThat(routes).as(run.getValue()).filteredOn(r -> !emulatorFaultProxies.contains(r))
                         .noneMatch(r -> FAULT_WORD.matcher(r).find() || r.toLowerCase().contains("/test"));
             }
         }
