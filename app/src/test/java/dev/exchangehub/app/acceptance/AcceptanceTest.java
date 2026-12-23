@@ -122,7 +122,7 @@ abstract class AcceptanceTest {
 
     /**
      * Starts a reconciliation as operator1 (H30: 202 RUNNING), lets the background job run (the harness executor, no waiting) and
-     * returns the latest run, which must be FINISHED.
+     * returns the last completed run (H31: {@code lastCompleted} of the latest state), which must be the started one.
      */
     protected JsonNode runReconciliation() {
         Api.Res start = Api.as("operator1").post("/api/reconciliation/runs", null);
@@ -131,9 +131,10 @@ abstract class AcceptanceTest {
         assertThat(system.reconciliationJobs.runAll()).as("the job was queued").isEqualTo(1);
         Api.Res latest = Api.as("operator1").get("/api/reconciliation/runs/latest");
         assertThat(latest.status()).as("%s", latest).isEqualTo(200);
-        assertThat(latest.at("/id").asString()).isEqualTo(start.at("/id").asString());
-        assertThat(latest.at("/status").asString()).as("%s", latest).isEqualTo("FINISHED");
-        return latest.json();
+        assertThat(latest.at("/lastCompleted/id").asString()).as("%s", latest).isEqualTo(start.at("/id").asString());
+        assertThat(latest.at("/lastCompleted/status").asString()).as("%s", latest).isEqualTo("COMPLETED");
+        assertThat(latest.at("/currentAttempt").isNull()).as("nothing newer: %s", latest).isTrue();
+        return latest.json().get("lastCompleted");
     }
 
     protected void pump() {

@@ -196,13 +196,16 @@ class ReconciliationAcceptanceTest extends AcceptanceTest {
 
         Api.Res running = Api.as("supervisor1").get("/api/reconciliation/runs/latest");
         assertThat(running.status()).isEqualTo(200);
-        assertThat(running.at("/id").asString()).isEqualTo(r.at("/id").asString());
-        assertThat(running.at("/status").asString()).isEqualTo("RUNNING");
+        assertThat(running.at("/currentAttempt/id").asString()).isEqualTo(r.at("/id").asString());
+        assertThat(running.at("/currentAttempt/status").asString()).isEqualTo("RUNNING");
+        assertThat(running.at("/lastCompleted").isNull()).as("nothing completed yet: %s", running).isTrue();
 
         assertThat(system.reconciliationJobs.runAll()).isEqualTo(1);
 
-        Api.Res done = Api.as("operator1").get("/api/reconciliation/runs/latest");
-        assertThat(done.at("/status").asString()).isEqualTo("FINISHED");
+        Api.Res state = Api.as("operator1").get("/api/reconciliation/runs/latest");
+        JsonNode done = state.at("/lastCompleted");
+        assertThat(state.at("/currentAttempt").isNull()).isTrue();
+        assertThat(done.at("/status").asString()).isEqualTo("COMPLETED");
         assertThat(absent(done.at("/finishedAt"))).isFalse();
         assertThat(done.at("/checked").asInt()).isGreaterThanOrEqualTo(1);
         assertThat(absent(done.at("/failure"))).isTrue();
@@ -241,31 +244,33 @@ class ReconciliationAcceptanceTest extends AcceptanceTest {
         system.reconciliationJobs.runAll();
 
         Api.Res latest = Api.as("operator1").get("/api/reconciliation/runs/latest");
-        assertThat(latest.at("/id").asString()).isEqualTo(r.at("/id").asString());
-        assertThat(latest.at("/status").asString()).as("%s", latest).isEqualTo("FAILED");
-        assertThat(latest.at("/failure").asString()).isNotBlank();
-        assertThat(absent(latest.at("/finishedAt"))).isFalse();
-        assertThat(list(latest.at("/items"))).isEmpty();
+        assertThat(latest.at("/currentAttempt/id").asString()).isEqualTo(r.at("/id").asString());
+        assertThat(latest.at("/currentAttempt/status").asString()).as("%s", latest).isEqualTo("FAILED");
+        assertThat(latest.at("/currentAttempt/failure").asString()).isNotBlank();
+        assertThat(absent(latest.at("/currentAttempt/finishedAt"))).isFalse();
+        assertThat(latest.at("/lastCompleted").isNull()).as("nothing completed before: %s", latest).isTrue();
+        assertThat(system.appCount("select count(*) from reconciliation_run where status = 'FAILED' and failure is not null and finished_at is not null")).isEqualTo(1);
         assertThat(system.appCount("select count(*) from reconciliation_item")).isZero();
         assertThat(system.appCount("select count(*) from audit_log where action = 'RECONCILIATION_RUN'")).isZero();
         assertThat(system.appCount("select count(*) from audit_log where action = 'RECONCILIATION_FAILED'")).isEqualTo(1);
 
         setFaults();
-        assertThat(runReconciliation().at("/status").asString()).as("a failed run does not block the next one").isEqualTo("FINISHED");
+        assertThat(runReconciliation().at("/status").asString()).as("a failed run does not block the next one").isEqualTo("COMPLETED");
     }
 
     @Test
     void sD07_14_aRunLeftUnfinishedByACrashIsFinishedAsInterruptedWhenTheApplicationStarts() {
         system.appExecute("""
                 insert into reconciliation_run (id, started_at, started_by) values ('00000000-0000-0000-0000-000000000042', '2026-12-21T09:00:00Z', 'operator1')""");
-        assertThat(Api.as("operator1").get("/api/reconciliation/runs/latest").at("/status").asString()).isEqualTo("RUNNING");
+        assertThat(Api.as("operator1").get("/api/reconciliation/runs/latest").at("/currentAttempt/status").asString()).isEqualTo("RUNNING");
 
         system.restartApp();
 
         Api.Res latest = Api.as("operator1").get("/api/reconciliation/runs/latest");
-        assertThat(latest.at("/status").asString()).as("%s", latest).isEqualTo("FAILED");
-        assertThat(latest.at("/failure").asString()).containsIgnoringCase("interrupted");
-        assertThat(runReconciliation().at("/status").asString()).isEqualTo("FINISHED");
+        assertThat(latest.at("/currentAttempt/status").asString()).as("%s", latest).isEqualTo("FAILED");
+        assertThat(latest.at("/currentAttempt/failure").asString()).isEqualTo("процесс перезапущен");
+        assertThat(system.appCount("select count(*) from reconciliation_run where status = 'FAILED' and failure = 'процесс перезапущен'")).isEqualTo(1);
+        assertThat(runReconciliation().at("/status").asString()).isEqualTo("COMPLETED");
     }
 
     @Test
@@ -281,6 +286,41 @@ class ReconciliationAcceptanceTest extends AcceptanceTest {
         } finally {
             gate.release();
         }
-        assertThat(runReconciliation().at("/status").asString()).isEqualTo("FINISHED");
+        assertThat(runReconciliation().at("/status").asString()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void sD07_16_aFailedRunDoesNotHideTheOpenDiscrepanciesOfTheLastCompletedOne() {
+        setFaults("executionDelayMs", 600_000);
+        UUID id = createTask("CONTRACT-001");
+        pump();
+        assertThat(emulator.forget(id).status()).isEqualTo(204);
+        JsonNode completed = runReconciliation();
+        JsonNode item = item(completed, id);
+
+        setFaults("unavailable", true);
+        Api.Res failedStart = start();
+        assertThat(failedStart.status()).isEqualTo(202);
+        system.reconciliationJobs.runAll();
+
+        Api.Res latest = Api.as("operator1").get("/api/reconciliation/runs/latest");
+        assertThat(latest.at("/currentAttempt/status").asString()).as("%s", latest).isEqualTo("FAILED");
+        assertThat(latest.at("/currentAttempt/id").asString()).isEqualTo(failedStart.at("/id").asString());
+        assertThat(latest.at("/currentAttempt/failure").asString()).isNotBlank();
+        assertThat(latest.at("/lastCompleted/id").asString()).as("the completed run stays the screen: %s", latest).isEqualTo(completed.at("/id").asString());
+        assertThat(item(latest.at("/lastCompleted"), id).get("id").asString()).isEqualTo(item.get("id").asString());
+        assertThat(list(latest.at("/lastCompleted/items"))).hasSameSizeAs(list(completed.get("items")));
+
+        // the same while a newer run is only going
+        setFaults();
+        assertThat(start().status()).isEqualTo(202);
+        Api.Res running = Api.as("supervisor1").get("/api/reconciliation/runs/latest");
+        assertThat(running.at("/currentAttempt/status").asString()).isEqualTo("RUNNING");
+        assertThat(item(running.at("/lastCompleted"), id).get("id").asString()).isEqualTo(item.get("id").asString());
+        system.reconciliationJobs.runAll();
+
+        // and the item is still actionable by its id
+        Api.Res acted = act(item, "RETRY_SEND");
+        assertThat(acted.status()).as("%s", acted).isEqualTo(200);
     }
 }
