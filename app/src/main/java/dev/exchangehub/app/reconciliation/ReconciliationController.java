@@ -33,7 +33,7 @@ class ReconciliationController {
     }
 
     @GetMapping("/runs/latest")
-    ReconciliationViews.Run latest() {
+    ReconciliationViews.State latest() {
         return service.latest();
     }
 

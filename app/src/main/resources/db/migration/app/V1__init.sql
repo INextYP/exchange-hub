@@ -184,9 +184,13 @@ create table reconciliation_run (
     seq         bigint      generated always as identity,          -- "latest" must not depend on the clock resolution
     started_at  timestamptz not null,
     finished_at timestamptz,
+    status      text        not null default 'RUNNING' check (status in ('RUNNING', 'COMPLETED', 'FAILED')),
+    failure     text,                                                   -- why a FAILED run failed
     started_by  text        not null,
     checked     integer     not null default 0,
-    matched     integer     not null default 0
+    matched     integer     not null default 0,
+    constraint ck_recon_run_end check ((status = 'RUNNING') = (finished_at is null)),
+    constraint ck_recon_run_failure check ((status = 'FAILED') = (failure is not null))
 );
 
 create table reconciliation_item (

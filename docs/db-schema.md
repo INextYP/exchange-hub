@@ -13,7 +13,7 @@
 | `inbound_message` | inbound | каждое входящее сообщение **сначала сырым** (`raw_body bytea`, выбранные заголовки — `jsonb`), затем решение: применено / дубль / устарело / карантин | частичные индексы: зависшие `RECEIVED` (дообработка), открытый карантин |
 | `processed_message` | tasks | ключ дедупликации `messageId`; запись появляется **в той же транзакции**, что и применение (B1) — неудачная обработка ключ не занимает. `operation_key`, `sequence` — задание и номер сообщения; `source` = `CALLBACK` (приход по подписанному вызову) / `STATUS_CHECK` (`latestResult` из запроса статуса, сверка) | PK `message_id`; `unique (operation_key, sequence)`; `inbound_id` пуст **только** у `STATUS_CHECK` (check `(source = 'STATUS_CHECK') = (inbound_id is null)`), иначе схема молча пропустила бы потерянную ссылку у обычного сообщения |
 | `audit_log` | audit | неизменяемый журнал: актор, действие, переход `from → to`, причина, попытка / сообщение, подробности (`details jsonb`) | триггер запрещает UPDATE и DELETE (проверяет `AuditAcceptanceTest`) |
-| `reconciliation_run`, `reconciliation_item` | reconciliation | запуск сверки и найденные расхождения с типом, предложенными действиями и `task_version` (защита от устаревших строк) | — |
+| `reconciliation_run`, `reconciliation_item` | reconciliation | запуск сверки (`status` RUNNING / COMPLETED / FAILED, `failure` — причина только у FAILED; проверки: RUNNING ⇔ `finished_at is null`, FAILED ⇔ `failure is not null`) и найденные расхождения с типом, предложенными действиями и `task_version` (защита от устаревших строк) | — |
 
 ## База эмулятора (`emulator/src/main/resources/db/migration/emulator`)
 

@@ -58,6 +58,8 @@ class Reconciliations {
     private static final Logger LOG = LoggerFactory.getLogger(Reconciliations.class);
     /** Key of the database-wide guard (session advisory lock) that lets one run exist at a time. */
     static final long LOCK_KEY = 0x4548_5245_434F_4E01L;
+    /** Why a run that was going when its process died is FAILED (shown to the operator as is). */
+    static final String RESTARTED = "процесс перезапущен";
     static final int MAX_TASKS = 10_000;
     static final Duration FINAL_WINDOW = Duration.ofHours(24);
 
@@ -110,7 +112,7 @@ class Reconciliations {
         try {
             RunRow row = tx.execute(s -> {
                 repo.unfinishedRuns().forEach(this::interrupt); // we hold the guard: nobody is running them
-                repo.insertRun(runId, started, null, actor, 0, 0);
+                repo.insertRun(runId, started, null, "RUNNING", null, actor, 0, 0);
                 return repo.latestRun().orElseThrow();
             });
             try {
@@ -156,7 +158,7 @@ class Reconciliations {
                     }
                 }
                 items.forEach(repo::insertItem);
-                if (!repo.finishRun(runId, clock.instant(), scope.size(), scope.size() - differing)) {
+                if (!repo.completeRun(runId, clock.instant(), scope.size(), scope.size() - differing)) {
                     throw new IllegalStateException("the run was finished by somebody else");
                 }
                 Map<String, Object> d = new LinkedHashMap<>();
@@ -173,7 +175,7 @@ class Reconciliations {
         }
     }
 
-    /** Ends the run as FAILED (a finished run with no findings and an audit entry carrying the reason); never throws. */
+    /** Ends the run as FAILED with the reason (column), plus an audit entry as history; never throws. */
     private void fail(UUID runId, String actor, String reason) {
         try {
             tx.executeWithoutResult(s -> failNow(runId, actor, reason));
@@ -183,7 +185,7 @@ class Reconciliations {
     }
 
     private void failNow(UUID runId, String actor, String reason) {
-        if (repo.finishRun(runId, clock.instant(), 0, 0)) {
+        if (repo.failRun(runId, clock.instant(), reason)) {
             Map<String, Object> d = new LinkedHashMap<>();
             d.put("runId", runId);
             audit.record(AuditEntry.of(actor, "RECONCILIATION_FAILED").withReason(reason).withDetails(d));
@@ -191,7 +193,7 @@ class Reconciliations {
     }
 
     private void interrupt(RunRow stale) {
-        failNow(stale.id(), "system:reconciliation", "Interrupted: the application stopped or restarted while the run was going. Start a new one.");
+        failNow(stale.id(), "system:reconciliation", RESTARTED);
     }
 
     /** At start-up: a run without an end whose guard nobody holds was cut off by a crash or a restart. */
@@ -271,8 +273,18 @@ class Reconciliations {
         return t.length() > 500 ? t.substring(0, 500) : t;
     }
 
-    ReconciliationViews.Run latest() {
-        return tx.execute(s -> view(repo.latestRun().orElseThrow(() -> ApiException.notFound("No reconciliation run yet"))));
+    /** H31: the last completed run with its items, and beside it the newer attempt (going or failed) if there is one. */
+    ReconciliationViews.State latest() {
+        return tx.execute(s -> {
+            RunRow completed = repo.lastCompletedRun().orElse(null);
+            RunRow newest = repo.latestRun().orElse(null);
+            if (newest != null && "COMPLETED".equals(newest.status()) && (completed == null || !completed.id().equals(newest.id()))) {
+                completed = newest; // a run completed between the two reads
+            }
+            ReconciliationViews.Attempt attempt = newest == null || "COMPLETED".equals(newest.status()) ? null
+                    : new ReconciliationViews.Attempt(newest.id(), newest.status(), newest.startedAt(), newest.finishedAt(), newest.startedBy(), newest.failure());
+            return new ReconciliationViews.State(completed == null ? null : view(completed), attempt);
+        });
     }
 
     ReconciliationViews.Item act(String actor, UUID itemId, String actionName, Long expectedVersion, String comment) {
@@ -378,13 +390,8 @@ class Reconciliations {
     }
 
     private ReconciliationViews.Run view(RunRow r) {
-        if (r.finishedAt() == null) {
-            return new ReconciliationViews.Run(r.id(), "RUNNING", null, r.startedAt(), null, r.startedBy(), r.checked(), r.matched(), List.of());
-        }
-        // only a run that compared nothing can have failed: the cheap test first, then the audit entry that carries the reason
-        String failure = r.checked() == 0 && r.matched() == 0 ? repo.failureOf(r).orElse(null) : null;
-        return new ReconciliationViews.Run(r.id(), failure == null ? "FINISHED" : "FAILED", failure, r.startedAt(), r.finishedAt(), r.startedBy(), r.checked(),
-                r.matched(), repo.items(r.id()).stream().map(Reconciliations::item).toList());
+        List<ReconciliationViews.Item> items = "COMPLETED".equals(r.status()) ? repo.items(r.id()).stream().map(Reconciliations::item).toList() : List.of();
+        return new ReconciliationViews.Run(r.id(), r.status(), r.failure(), r.startedAt(), r.finishedAt(), r.startedBy(), r.checked(), r.matched(), items);
     }
 
     private static ReconciliationViews.Item item(ItemRow i) {
