@@ -224,6 +224,13 @@
       "role": "executor",
       "phase": "3",
       "outcome": "done: f07dad8..f1534bc; build 339/339, приёмочные 108/108, vitest 55/55"
+    },
+    "aa7725f47e7dc4f19": {
+      "task": "PR9: финальные db-schema.md, PROGRESS.md, ограничения и производительность в README",
+      "model": "claude-sonnet-5-5",
+      "role": "executor",
+      "phase": "5",
+      "outcome": "running"
     }
   }
 }
