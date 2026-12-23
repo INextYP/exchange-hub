@@ -17,7 +17,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>The dispatcher closes its own record before it fires a transition, so for dispatcher-made transitions the
  * "cancel the active record" step here finds nothing; for transitions caused by someone else (a pushed result, an
- * operator) it cancels a record that a worker may be holding, and that worker then records LEASE_LOST.
+ * operator) it cancels a record that a worker may be holding; that worker then finds the record cancelled and closes its
+ * attempt with DISCARDED_TASK_FINAL if the task has ended (S-D03-2), otherwise with LEASE_LOST.
  */
 @Component
 class OutboxListener {

@@ -53,7 +53,7 @@ docker compose up --build
 
 ## Экраны
 
-Сняты автоматически в CI (Playwright) на чистом `docker compose up`: тест `web/screenshots/screens.spec.ts`, артефакт `screenshots` задачи `compose`. Поднимать систему ради них не нужно.
+Сняты автоматически в CI (Playwright) на чистом `docker compose up`: тест `web/screenshots/screens.spec.ts`, артефакт `screenshots` задачи `compose` (GitHub хранит его 14 дней; постоянные копии — в `docs/screenshots`). Поднимать систему ради них не нужно.
 
 **Решения, которые видно на экранах**
 
