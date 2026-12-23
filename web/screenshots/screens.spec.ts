@@ -74,6 +74,8 @@ test("screenshots of the 12 screens", async ({ browser, playwright, baseURL }) =
     await opPage.goto(`/operator/tasks/${lost}`);
     await expect(opPage.getByTestId("operation-key")).toBeVisible();
     await expect(opPage.getByText("Выполнено").first()).toBeVisible({ timeout: 90_000 });
+    // the submit answer is lost: wait until the attempt is no longer in flight (read timeout), so its outcome is on the shot
+    await expect(opPage.getByRole("cell", { name: "IN_FLIGHT" })).toHaveCount(0, { timeout: 60_000 });
     await shot(opPage, "06-operator-card");
 
     // 07 Карантин: an unparseable message, answered 2xx and kept for the operator (D05)
