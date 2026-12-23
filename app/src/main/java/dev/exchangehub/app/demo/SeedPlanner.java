@@ -427,7 +427,10 @@ final class SeedPlanner {
     private void inflightAccepted(T t) {
         acceptedFlow(t, false);
         progress(t);
-        outbox(t.id, uuid(), "STATUS_CHECK", "PENDING", "RESULT_TIMEOUT", 0, 0, t.accepted.plus(Duration.ofMinutes(10)), t.accepted, t.accepted);
+        // not before 2 minutes from now: the emulator part of the in-flight operations is written after the app rows (review #5030728438)
+        Instant due = t.accepted.plus(Duration.ofMinutes(10));
+        Instant earliest = now.plus(Duration.ofMinutes(2));
+        outbox(t.id, uuid(), "STATUS_CHECK", "PENDING", "RESULT_TIMEOUT", 0, 0, due.isBefore(earliest) ? earliest : due, t.accepted, t.accepted);
         emulatorReceived(t);
     }
 
