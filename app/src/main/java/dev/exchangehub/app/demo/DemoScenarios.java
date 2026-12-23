@@ -15,8 +15,8 @@ final class DemoScenarios {
 
     /** The initiator the demo tasks belong to. */
     static final String DEMO_INITIATOR = "initiator1";
-    /** Longer than the app's read timeout (5 s), so the answer to the submit is really lost. */
-    static final int LOSE_RESPONSE_DELAY_MS = 10_000;
+    /** Added to the app's read timeout (H25), so the answer to the submit is really lost whatever the timeout is configured to. */
+    static final long LOSE_RESPONSE_MARGIN_MS = 1_000;
     static final int RESULT_DELAY_MS = 60_000;
     /** Long enough for the operator to close the task manually before the real result arrives. */
     static final int EXECUTION_DELAY_MANUAL_CLOSE_MS = 120_000;
@@ -32,7 +32,7 @@ final class DemoScenarios {
                     List.of("Карточка оператора: первая попытка с исходом «неизвестно», следом проверка статуса",
                             "Статус задания становится «Выполнено»",
                             "Счётчик исполнений в эмуляторе остаётся равным 1"),
-                    faults("loseResponseNext", 1, "loseResponseDelayMs", LOSE_RESPONSE_DELAY_MS), true,
+                    faults("loseResponseNext", 1, "loseResponseDelayMs", 0L), true,
                     "Включён сбой «потерять ответ». Откройте карточку задания: через несколько секунд задание вернётся к проверке статуса."),
             new Scenario("UNAVAILABLE", "Внешняя система недоступна", "D05",
                     "Эмулятор отвечает 503. Сервис не теряет задание и повторяет отправку с растущей паузой.",

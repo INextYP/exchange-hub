@@ -30,6 +30,11 @@ class EmulatorAdmin {
     private final HttpClient http;
     private final String base;
 
+    /** The read timeout of the app's emulator calls; the LOST_RESPONSE scenario derives its delay from it (H25). */
+    java.time.Duration readTimeout() {
+        return props.readTimeout();
+    }
+
     EmulatorAdmin(DemoEmulatorProperties props) {
         this.props = props;
         this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(props.connectTimeout()).build();

@@ -45,7 +45,8 @@ abstract class AcceptanceTest {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("unavailable", false);
         m.put("loseResponseNext", 0);
-        m.put("loseResponseDelayMs", 1500);
+        // H25: one second above the app's bound read timeout, so a lost response really is lost whatever application.yml says
+        m.put("loseResponseDelayMs", TestSystem.get().emulatorReadTimeout().toMillis() + 1000);
         m.put("rejectContentNext", 0);
         m.put("duplicateDeliveryNext", 0);
         m.put("resultDelayMs", 0);

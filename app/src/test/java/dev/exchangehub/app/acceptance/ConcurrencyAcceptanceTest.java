@@ -157,7 +157,9 @@ class ConcurrencyAcceptanceTest extends AcceptanceTest {
         for (UUID id : ids) {
             assertThat(system.appCount("select count(*) from dispatch_attempt where task_id = ?", id))
                     .as("one attempt for %s", id).isEqualTo(1);
-            assertThat(emulator.submissions(id)).as("one submit reached the emulator for %s", id).isEqualTo(1);
+            assertThat(emulator.submissions(id)).as("one submit reached the emulator for %s (attempt: %s)", id,
+                    system.appStrings("select outcome || ' ' || coalesce(error_class, '') from dispatch_attempt where task_id = '" + id + "'"))
+                    .isEqualTo(1);
         }
         pump(); // the emulator executes what it accepted
         for (UUID id : ids) {

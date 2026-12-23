@@ -133,7 +133,12 @@ class DemoController {
         UUID taskId = null;
         try {
             if (!s.faults().isEmpty()) {
-                faults = emulator.setFaults(s.faults());
+                Map<String, Object> f = new LinkedHashMap<>(s.faults());
+                if (f.containsKey("loseResponseDelayMs")) {
+                    // H25: derived from the configured read timeout, never a fixed number
+                    f.put("loseResponseDelayMs", emulator.readTimeout().toMillis() + DemoScenarios.LOSE_RESPONSE_MARGIN_MS);
+                }
+                faults = emulator.setFaults(f);
             }
             if (s.createsTask()) {
                 String reference = "DEMO-" + s.id().substring(0, 4) + "-" + ids.next().toString().substring(0, 6).toUpperCase();
