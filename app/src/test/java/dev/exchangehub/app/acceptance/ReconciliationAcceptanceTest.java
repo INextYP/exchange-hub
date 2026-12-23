@@ -257,7 +257,7 @@ class ReconciliationAcceptanceTest extends AcceptanceTest {
     @Test
     void sD07_14_aRunLeftUnfinishedByACrashIsFinishedAsInterruptedWhenTheApplicationStarts() {
         system.appExecute("""
-                insert into reconciliation_run (id, started_at, started_by) values ('00000000-0000-0000-0000-000000000042', now(), 'operator1')""");
+                insert into reconciliation_run (id, started_at, started_by) values ('00000000-0000-0000-0000-000000000042', '2026-12-21T09:00:00Z', 'operator1')""");
         assertThat(Api.as("operator1").get("/api/reconciliation/runs/latest").at("/status").asString()).isEqualTo("RUNNING");
 
         system.restartApp();

@@ -27,9 +27,9 @@ class ReconciliationController {
     }
 
     @PostMapping("/runs")
-    @ResponseStatus(HttpStatus.CREATED)
+    @ResponseStatus(HttpStatus.ACCEPTED)
     ReconciliationViews.Run start(Authentication auth) {
-        return service.run(CurrentUser.of(auth).username());
+        return service.start(CurrentUser.of(auth).username());
     }
 
     @GetMapping("/runs/latest")

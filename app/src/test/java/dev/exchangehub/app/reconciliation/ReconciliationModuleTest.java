@@ -75,7 +75,7 @@ class ReconciliationModuleTest {
     @Test
     void aRunHeldByAnotherSessionBlocksTheStartAndLeavesNothingBehind() throws Exception {
         UUID other = UUID.randomUUID();
-        system.appExecute("insert into reconciliation_run (id, started_at, started_by) values ('" + other + "', now(), 'operator2')");
+        system.appExecute("insert into reconciliation_run (id, started_at, started_by) values ('" + other + "', '2026-12-21T09:00:00Z', 'operator2')");
         var db = system.appDb();
         try (java.sql.Connection c = java.sql.DriverManager.getConnection(db.url(), db.user(), db.password());
              var st = c.createStatement()) {

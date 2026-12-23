@@ -13,5 +13,5 @@ final class ReconciliationViews {
                 Integer externalExecutionCount, List<String> suggestedActions, String resolvedAction, String resolvedBy,
                 Instant resolvedAt) { }
 
-    record Run(UUID id, Instant startedAt, Instant finishedAt, String startedBy, int checked, int matched, List<Item> items) { }
+    record Run(UUID id, String status, String failure, Instant startedAt, Instant finishedAt, String startedBy, int checked, int matched, List<Item> items) { }
 }

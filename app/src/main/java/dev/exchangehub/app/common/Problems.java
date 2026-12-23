@@ -39,6 +39,12 @@ public final class Problems {
         return ResponseEntity.status(status).contentType(PROBLEM_JSON).body(body(status, code, detail, path, errors));
     }
 
+    public static ResponseEntity<Map<String, Object>> response(ApiException e, String path) {
+        Map<String, Object> body = body(e.status(), e.code(), e.getMessage(), path, e.errors());
+        body.putAll(e.extensions());
+        return ResponseEntity.status(e.status()).contentType(PROBLEM_JSON).body(body);
+    }
+
     /** For code that runs outside Spring MVC (security filters). */
     public static void write(HttpServletResponse response, HttpStatus status, String code, String detail, String path) throws IOException {
         response.setStatus(status.value());
