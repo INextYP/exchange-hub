@@ -17,7 +17,7 @@
    Buffers: shared hit=98
  Planning Time: 5.696 ms
  Execution Time: 95.746 ms
-(16 строк)
+(16 rows)
 
 ### B1 page, initiator, updatedAt desc
                                                                        QUERY PLAN                                                                       
@@ -38,7 +38,7 @@
    Buffers: shared hit=134
  Planning Time: 1.758 ms
  Execution Time: 1.487 ms
-(16 строк)
+(16 rows)
 
 ### A2 count, registry
                                                                           QUERY PLAN                                                                           
@@ -60,7 +60,7 @@
    Buffers: shared hit=4
  Planning Time: 0.850 ms
  Execution Time: 152.479 ms
-(17 строк)
+(17 rows)
 
 ### B2 page, registry, updatedAt desc
                                                                   QUERY PLAN                                                                  
@@ -83,7 +83,7 @@
    Buffers: shared hit=1
  Planning Time: 1.429 ms
  Execution Time: 2.088 ms
-(18 строк)
+(18 rows)
 
 ### B3 page, initiator, createdAt desc (default sort)
                                                                           QUERY PLAN                                                                          
@@ -109,5 +109,5 @@
    Buffers: shared hit=1
  Planning Time: 0.485 ms
  Execution Time: 2.505 ms
-(21 строка)
+(21 rows)
 
