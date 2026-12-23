@@ -22,7 +22,7 @@ background dispatcher and the inbound callbacks of the external system.
 | Data | 5000 tasks seeded in both databases (60 days of history, mixed states, attempts, messages, audit), a second run with 50000 | the assignment's reference size; 10x shows headroom |
 | Virtual users | 20 at once: **12 initiators**, **5 operators**, **3 supervisors** | initiators are the mass role; a few operators serve the problem queue; supervisors only read |
 | Initiator actions | own task list pages (30), list with a filter (12), open a card (25), similar-task hint (8), create a task with `Idempotency-Key` (15; one in eight repeats the same key like a double click), open own new task (10) | the real screens of the web UI (spec §10) |
-| Operator actions | problem queue with and without a problem filter (25), task card with attempts, messages and audit (25), registry with filters and deep pages (25), quarantine list (15), latest reconciliation (3), **start a reconciliation (1)** | the operator's day; reconciliation is a rare but heavy action and is included on purpose |
+| Operator actions | problem queue with and without a problem filter (25), task card with attempts, messages and audit (25), registry with filters and deep pages (25), quarantine list (15), latest reconciliation (3), **start a reconciliation (1)**, then wait for it to complete (the virtual operator polls every 250 ms, not beyond the end of the window) | the operator's day; reconciliation is a rare but heavy action and is included on purpose |
 | Supervisor actions | registry with filters (35), completion report for 7/30/60 days (20), audit pages and filters (20), audit of one task (10), task card (10), latest reconciliation (5) | read-only screens (D07) |
 | Think time | uniform 1.0-5.0 s between actions (mean 3 s) | a person reads a screen before the next click |
 | Polling | each user's open screen is refreshed every 4 s (own list / problem queue and integration status / registry) | the UI polls like this (a stricter reading of "3-5 s") |
@@ -42,7 +42,7 @@ The run **passes** if all of the following hold for the 300 s measured window on
 | C1 | Errors: **0 %** of requests end with a 4xx/5xx status or a network error / timeout (the script counts every non-2xx/3xx as an error; the profile sends only valid requests) |
 | C2 | Reads (lists, task cards, the problem queue, the quarantine, the registry with filters, the audit, polling): **p95 < 300 ms**, p99 < 1000 ms, per endpoint |
 | C3 | Creating a task (`POST /api/tasks`, including the replay with the same key): **p95 < 500 ms**; similar-task hint: p95 < 300 ms |
-| C4 | The two heavy rare actions, the completion report and starting a reconciliation: **p95 < 2000 ms** |
+| C4 | The completion report: **p95 < 2000 ms**. Since H30 a reconciliation is a background run, so it has two lines: **starting** it (`POST /api/reconciliation/runs`, answers 202) is a normal write, **p95 < 300 ms**; the **time to complete** (`reconciliation: time to complete`) is informational, no criterion (it grows with the scope, see Bottleneck 2). The time to complete is the server's own `finishedAt - startedAt` of the run, so it is not rounded by the poll step |
 | C5 | The independent sensor of the emulator reports **`operationsExecutedMoreThanOnce = 0`** at the end (nothing was executed twice under load; D03/D08) |
 | C6 | The app stays up for the whole run (no restart, the run ends normally) |
 
@@ -154,7 +154,7 @@ without the two `updated_at` indexes, "after" is the final code (section 7). Tim
 | poll: integration status | 19.3 / 45.3 | 20.2 / 40.1 | 13.8 / 34.8 | 19.8 / 61.1 |
 | **poll: my tasks** | 29.2 / 60.7 | 23.5 / 43 | **86.8 / 126.5** | **39.6 / 113.6** |
 | **poll: registry** | 35.1 / 84 | 24.3 / 44.2 | **127.6 / 186.2** | **43.6 / 103** |
-| POST /api/reconciliation/runs | 1427 / 1741 | 977 / 1345 | 6885 / 7237 | 6991 / 9843 |
+| POST /api/reconciliation/runs (до H30, синхронный запуск: время всего прогона) | 1427 / 1741 | 977 / 1345 | 6885 / 7237 | 6991 / 9843 |
 | POST /api/tasks (create) | 33.7 / 81.9 | 31.5 / 53.7 | 25.9 / 54.1 | 33.3 / 102.6 |
 | POST /api/tasks (replay) | 18.4 / 47.9 | 16.5 / 36.9 | 16.9 / 51.9 | 19.7 / 49.9 |
 | POST /api/tasks/similar | 17.6 / 43.8 | 20.7 / 42.2 | 17.5 / 34.2 | 17.7 / 63.2 |
@@ -195,7 +195,7 @@ not a p95:
 | poll: integration status | 18.6 / 57.5 | 18.3 / 58.1 |
 | **poll: my tasks** | 22 / 58.2 | **23.4 / 73.1** |
 | **poll: registry** | 23.7 / 57.4 | **25 / 73** |
-| POST /api/reconciliation/runs (max of 4 / of 5) | 1271 / 1697 | 9801 / 12086 |
+| POST /api/reconciliation/runs (до H30, синхронный запуск: время всего прогона; max of 4 / of 5) | 1271 / 1697 | 9801 / 12086 |
 | POST /api/tasks (create) | 37.4 / 94.2 | 39 / 96.5 |
 | POST /api/tasks (replay) | 20 / 65 | 18.3 / 71.6 |
 | POST /api/tasks/similar | 20.1 / 66.3 | 18.6 / 76.7 |
@@ -226,7 +226,7 @@ columns of section 6 have the indexes; the "capped count" columns have both. The
 | C1 errors 0 % | **pass**: 0 of 3876 |
 | C2 reads p95 < 300 ms, p99 < 1000 ms | **pass**: the worst read p95 is 69.9 ms (`GET /api/operator/queue`), the worst read p99 is 160.7 ms (operator task card); the report is judged under C4. In the earlier "5000 final" run the worst read p95 was also the queue, 50.5 ms |
 | C3 create p95 < 500 ms, similar p95 < 300 ms | **pass**: 94.2 ms and 66.3 ms |
-| C4 report and reconciliation p95 < 2000 ms | **pass**: report p95 122.9 ms; reconciliation 1697 ms, which is the **maximum of only 4 runs** (n=4, not a percentile; 1345 ms max of 4 in "5000 final", 1741 ms in "5000 before") |
+| C4 report p95 < 2000 ms (and, since H30, start p95 < 300 ms) | **pass** for the report: p95 122.9 ms. The start of a reconciliation was not measured on the asynchronous version locally: the 1697 ms of this run is the whole run on the synchronous endpoint before H30, the **maximum of only 4 runs** (n=4, not a percentile), and says nothing about the 202 start. Start latency and time to complete come from the CI run (section 3) |
 | C5 `operationsExecutedMoreThanOnce = 0` | **pass**: 0 after 4964 operations and 4964 executions |
 | C6 app up for the whole run | **pass** |
 
@@ -238,8 +238,8 @@ of performance with noise of tens of percent, not as a regression; the earlier r
 ### Informational: 50000 tasks (10x)
 
 Reads: p95 stays below 500 ms; the worst is `GET /api/audit` with 275 ms (56 calls; 207 / 439 ms in the two earlier runs, so
-that endpoint is just noisy and was not touched). **Starting a reconciliation fails the 2000 ms criterion: p50 9.8 s,
-maximum 12.1 s of 5 runs (7-10 s before).**
+that endpoint is just noisy and was not touched). **The whole reconciliation run on the synchronous endpoint (before H30) took p50 9.8 s,
+maximum 12.1 s of 5 runs (7-10 s before), above the 2000 ms of the then C4; since H30 the start is a 202 and this is the time to complete (Bottleneck 2).**
 
 ### Bottleneck 1: the `updated_at` sort (fixed with two indexes, H25)
 
@@ -302,17 +302,20 @@ Tests: `sSeed9` (a 2500-task seed: first page `totalElements` 1000, `totalExact`
 9-item filter is exact) and a Vitest test of the pager.
 
 
-### Bottleneck 2: a reconciliation run is slow at 50000 (not changed, reported)
+### Bottleneck 2: a reconciliation run is slow at 50000 (made a background run in H30; its duration is unchanged)
 
-`POST /api/reconciliation/runs` is synchronous and its time grows with the scope (unfinished tasks, flagged ones and the
+Before H30 `POST /api/reconciliation/runs` was synchronous and its time grew with the scope (unfinished tasks, flagged ones and the
 final ones of the last 24 hours, at most 10 000): p50 of about 1.0-1.4 s for about 190 tasks (5000 database; 977 / 1427 / 1271 ms in the three runs), 6.9-9.8 s p50 for about
 1800 (50000; maximum 12.1 s in the last run). Measured separately on the 5000 stack, **one `status-batch` request of 500 keys to the emulator takes 2.0-2.8 s**
 (4-6 ms per key); that is the dominant part. The scope query itself is 11-17 ms (Q4) and the comparison and inserts of the
 app are small. The emulator is a stand-in whose batch endpoint does several queries per key, so the number is a property of
-this emulator, not of the future real system; what it shows is that the action is linear in the scope and runs inside one HTTP
-request. A run at the limit of 10 000 tasks would take on the order of tens of seconds (extrapolation, not measured). Nothing
-was changed in this PR (it is the emulator's code and D07's behaviour); if the volume grows, make the run asynchronous or
-narrow its scope.
+this emulator, not of the future real system. A run at the limit of 10 000 tasks would take on the order of tens of seconds
+(extrapolation, not measured).
+
+**Done (H30, H31):** the run is a background job: the start answers 202 at once, one run exists at a time, the screen shows
+"a run is going" and, beside the last completed result, a failed attempt with its reason. The **duration of a run stayed linear
+in the scope** (the numbers above are its duration, not a request latency anymore), and it is measured as its own line,
+`reconciliation: time to complete`, by `scripts/load/load.mjs` and in the CI run. Narrowing the scope remains open if the volume grows.
 
 ### Bug found by the load run and fixed
 
