@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 11.25.0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -163,7 +163,7 @@ jobs:
       # PR7: browser e2e (Playwright) against the same clean compose, through the web container on :3000
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 11.25.0
       - name: Web e2e
         working-directory: web
         env:
