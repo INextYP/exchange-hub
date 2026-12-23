@@ -460,10 +460,10 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '409':
-          description: "`RECONCILIATION_RUNNING` (the body carries `runId`, `startedAt` and `startedBy` of the running one) or `DEMO_SEED_RUNNING` (the demo data is still being loaded; a comparison now would report false discrepancies, try again when `/actuator/health` is UP)."
+          description: "`RECONCILIATION_RUNNING` (a run is going; `runId`, `startedAt` and `startedBy` describe it when it is known) or `DEMO_SEED_RUNNING` (the demo data is still being loaded; a comparison now would report false discrepancies, try again when `/actuator/health` is UP)."
           content:
             application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
+              schema: { $ref: '#/components/schemas/ReconciliationRunningProblem' }
   /api/reconciliation/runs/latest:
     get:
       tags: [reconciliation]
@@ -1087,6 +1087,15 @@ components:
         checked: { type: integer }
         matched: { type: integer }
         items: { type: array, items: { $ref: '#/components/schemas/ReconciliationItem' } }
+    ReconciliationRunningProblem:
+      description: "Problem of the 409 on start. The run fields are optional: in the short window between taking the guard and storing the run they are not known yet."
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            runId: { type: string, format: uuid }
+            startedAt: { type: string, format: date-time }
+            startedBy: { type: string }
     ReconciliationRunStatus:
       type: string
       enum: [RUNNING, COMPLETED, FAILED]
