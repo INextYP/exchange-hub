@@ -24,6 +24,13 @@ class DemoAcceptanceTest extends AcceptanceTest {
         return v.isBoolean() ? v.asBoolean() : v.asLong() > 0;
     }
 
+    /** totalElements of initiator1's task list; fails when the field is missing, so a wrong pointer cannot pass silently. */
+    private static long initiatorTaskCount() {
+        JsonNode total = Api.as("initiator1").get("/api/tasks").at("/totalElements");
+        assertThat(total.isMissingNode()).as("TaskPage.totalElements is present").isFalse();
+        return total.asLong();
+    }
+
     private static UUID taskOf(Api.Res run) {
         assertThat(run.status()).as("%s", run).isEqualTo(200);
         return UUID.fromString(run.at("/taskId").asString());
@@ -208,13 +215,15 @@ class DemoAcceptanceTest extends AcceptanceTest {
     @Test
     void sDemo10_anUnreachableEmulatorIsAnHonest503() {
         Api op = Api.as("operator1");
+        createTask("CONTRACT-001"); // something exists already, so the count is not trivially zero
+        long before = initiatorTaskCount();
         system.emulator().close();
         try {
             for (Api.Res r : List.of(op.get("/api/demo/faults"), op.post("/api/demo/faults/reset", null),
                     op.post("/api/demo/inject-garbage", null), run(op, "REJECTED"))) {
                 assertThat(r.status()).as("%s", r).isEqualTo(503);
             }
-            assertThat(Api.as("initiator1").get("/api/tasks").at("/total").asInt()).as("no task created by a failed run").isZero();
+            assertThat(initiatorTaskCount()).as("no task created by a failed run").isEqualTo(before);
         } finally {
             system.restartEmulator();
         }
