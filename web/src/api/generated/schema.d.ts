@@ -327,7 +327,7 @@ export interface paths {
         /**
          * Starts a reconciliation in the background (H30)
          * @description Answers at once with the new run in status `RUNNING`; the comparison (scope per spec §8, batches of 500, at most 10000 tasks) runs in a
-         *     background job. The client polls `GET /api/reconciliation/runs/latest` until the status is `FINISHED` (the items are there) or `FAILED`
+         *     background job. The client polls `GET /api/reconciliation/runs/latest` until `lastCompleted` is the started run (the items are there) or `currentAttempt` is that run with status `FAILED`
          *     (`failure` says why, for example the external system is unavailable; nothing was compared). Only one run exists at a time, across
          *     all application instances: while one is `RUNNING` a start answers 409 `RECONCILIATION_RUNNING` and creates nothing.
          *
@@ -346,6 +346,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * The last completed reconciliation and the newer attempt, if any (H31)
+         * @description Always 200. `lastCompleted` is the last run with status `COMPLETED` together with its items: open discrepancies never disappear
+         *     because a later run is going or failed. `currentAttempt` describes a run started after it that has not completed (`RUNNING` or
+         *     `FAILED` with the reason); it is null when the newest run is the completed one. Both are null before the first run.
+         *
+         */
         get: operations["getLatestReconciliation"];
         put?: never;
         post?: never;
@@ -867,15 +874,12 @@ export interface components {
             /** Format: date-time */
             resolvedAt?: string | null;
         };
+        /** @description A COMPLETED run (the result of GET latest and the answer of the start, where it is RUNNING and has no items). */
         ReconciliationRun: {
             /** Format: uuid */
             id: string;
-            /**
-             * @description RUNNING: `finishedAt` is null. FINISHED: compared, `items` are the findings. FAILED: nothing was compared (see `failure`); an earlier run's items stay actionable by their ids.
-             * @enum {string}
-             */
-            status: "RUNNING" | "FINISHED" | "FAILED";
-            /** @description Why the run failed (status FAILED only), e.g. the external system was unavailable or the application restarted while the run was going. */
+            status: components["schemas"]["ReconciliationRunStatus"];
+            /** @description Why the run failed (status FAILED only). */
             failure?: string | null;
             /** Format: date-time */
             startedAt: string;
@@ -885,6 +889,28 @@ export interface components {
             checked: number;
             matched?: number;
             items: components["schemas"]["ReconciliationItem"][];
+        };
+        /**
+         * @description RUNNING: `finishedAt` is null. COMPLETED: compared, the items are the findings. FAILED: nothing was compared, `failure` says why (the external system was unavailable, or `процесс перезапущен` when the process died during the run).
+         * @enum {string}
+         */
+        ReconciliationRunStatus: "RUNNING" | "COMPLETED" | "FAILED";
+        /** @description A run newer than the last completed one that did not complete. */
+        ReconciliationAttempt: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "RUNNING" | "FAILED";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            startedBy: string;
+            failure?: string | null;
+        };
+        ReconciliationState: {
+            lastCompleted: components["schemas"]["ReconciliationRun"] | null;
+            currentAttempt: components["schemas"]["ReconciliationAttempt"] | null;
         };
         CompletionReport: {
             /**
@@ -1581,18 +1607,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The latest run, also while it is RUNNING (then without items). A FAILED run has none. */
+            /** @description State of the reconciliation screen. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReconciliationRun"];
+                    "application/json": components["schemas"]["ReconciliationState"];
                 };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
         };
     };
     actOnReconciliationItem: {

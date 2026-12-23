@@ -448,7 +448,7 @@ paths:
       summary: Starts a reconciliation in the background (H30)
       description: |
         Answers at once with the new run in status `RUNNING`; the comparison (scope per spec §8, batches of 500, at most 10000 tasks) runs in a
-        background job. The client polls `GET /api/reconciliation/runs/latest` until the status is `FINISHED` (the items are there) or `FAILED`
+        background job. The client polls `GET /api/reconciliation/runs/latest` until `lastCompleted` is the started run (the items are there) or `currentAttempt` is that run with status `FAILED`
         (`failure` says why, for example the external system is unavailable; nothing was compared). Only one run exists at a time, across
         all application instances: while one is `RUNNING` a start answers 409 `RECONCILIATION_RUNNING` and creates nothing.
       responses:
@@ -469,15 +469,19 @@ paths:
       tags: [reconciliation]
       operationId: getLatestReconciliation
       x-roles: [OPERATOR, SUPERVISOR]
+      summary: The last completed reconciliation and the newer attempt, if any (H31)
+      description: |
+        Always 200. `lastCompleted` is the last run with status `COMPLETED` together with its items: open discrepancies never disappear
+        because a later run is going or failed. `currentAttempt` describes a run started after it that has not completed (`RUNNING` or
+        `FAILED` with the reason); it is null when the newest run is the completed one. Both are null before the first run.
       responses:
         '200':
-          description: "The latest run, also while it is RUNNING (then without items). A FAILED run has none."
+          description: "State of the reconciliation screen."
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ReconciliationRun' }
+              schema: { $ref: '#/components/schemas/ReconciliationState' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
   /api/reconciliation/items/{itemId}/actions:
     post:
       tags: [reconciliation]
@@ -1070,20 +1074,42 @@ components:
         resolvedAt: { type: [string, 'null'], format: date-time }
     ReconciliationRun:
       type: object
+      description: "A COMPLETED run (the result of GET latest and the answer of the start, where it is RUNNING and has no items)."
       required: [id, status, startedAt, startedBy, checked, items]
       properties:
         id: { type: string, format: uuid }
         status:
-          type: string
-          enum: [RUNNING, FINISHED, FAILED]
-          description: "RUNNING: `finishedAt` is null. FINISHED: compared, `items` are the findings. FAILED: nothing was compared (see `failure`); an earlier run's items stay actionable by their ids."
-        failure: { type: [string, 'null'], description: "Why the run failed (status FAILED only), e.g. the external system was unavailable or the application restarted while the run was going." }
+          $ref: '#/components/schemas/ReconciliationRunStatus'
+        failure: { type: [string, 'null'], description: "Why the run failed (status FAILED only)." }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
         startedBy: { type: string }
         checked: { type: integer }
         matched: { type: integer }
         items: { type: array, items: { $ref: '#/components/schemas/ReconciliationItem' } }
+    ReconciliationRunStatus:
+      type: string
+      enum: [RUNNING, COMPLETED, FAILED]
+      description: "RUNNING: `finishedAt` is null. COMPLETED: compared, the items are the findings. FAILED: nothing was compared, `failure` says why (the external system was unavailable, or `процесс перезапущен` when the process died during the run)."
+    ReconciliationAttempt:
+      type: object
+      description: A run newer than the last completed one that did not complete.
+      required: [id, status, startedAt, startedBy]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [RUNNING, FAILED] }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        startedBy: { type: string }
+        failure: { type: [string, 'null'] }
+    ReconciliationState:
+      type: object
+      required: [lastCompleted, currentAttempt]
+      properties:
+        lastCompleted:
+          oneOf: [ { $ref: '#/components/schemas/ReconciliationRun' }, { type: 'null' } ]
+        currentAttempt:
+          oneOf: [ { $ref: '#/components/schemas/ReconciliationAttempt' }, { type: 'null' } ]
     CompletionReport:
       type: object
       required: [from, to, completedTotal, byOperationType, closedManuallyUnconfirmed, items]
