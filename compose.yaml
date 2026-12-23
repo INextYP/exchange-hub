@@ -65,6 +65,7 @@ services:
       APP_DB_USER: exchange_hub
       APP_DB_PASSWORD: DEMO-ONLY-app-db
       EMULATOR_BASE_URL: http://emulator:8081
+      DEMO_SEED_TASKS: ${DEMO_SEED_TASKS:-5000}   # load.yml sets it; the default is the demo profile's own
     ports: ["8080:8080"]
     depends_on:
       app-db: { condition: service_healthy }
