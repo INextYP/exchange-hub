@@ -83,9 +83,10 @@ class DemoDataSeeder implements ApplicationRunner {
             for (int from = 0; from < ops.size(); from += 10_000) {
                 emulator.seed(ops.subList(from, Math.min(ops.size(), from + 10_000)));
             }
+            long emulatorMs = (System.nanoTime() - started) / 1_000_000;
             long rows = tx.execute(s -> write(plan));
-            LOG.info("Demo seed: {} tasks, {} rows in the app database, {} operations in the emulator, {} ms", plan.tasks, rows, ops.size(),
-                    (System.nanoTime() - started) / 1_000_000);
+            LOG.info("Demo seed: {} tasks, {} rows in the app database, {} operations in the emulator, {} ms (emulator part {} ms)", plan.tasks, rows,
+                    ops.size(), (System.nanoTime() - started) / 1_000_000, emulatorMs);
         } catch (RuntimeException e) {
             // the app stays usable and the next start tries again (the tasks table is still empty)
             LOG.error("Demo seed failed, nothing was written to the app database: {}", e.toString());
