@@ -1,0 +1,19 @@
+# Runner
+runner image: ubuntu24 20261129.29.1
+runner name: GitHub Actions 1000003215, os: Linux, arch: X64
+nproc: 4
+cpu model: AMD EPYC 9V45 96-Core Processor
+uname: Linux runnervmdxvd2 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+node: v24.22.3
+
+## free -h
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       931Mi        14Gi        43Mi       843Mi        14Gi
+Swap:          3.0Gi          0B       3.0Gi
+
+## docker version
+client 28.0.4, server 28.0.4
+
+## inputs
+seed tasks: 5000, users: 20, duration: 300 s, warm-up: 60 s
+commit: c4bcc0b3569769228e662b7f6df0bca64add7f31

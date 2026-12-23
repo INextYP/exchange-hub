@@ -56,8 +56,9 @@ varied by about 40 % between runs), so the **main numbers come from a manually s
 runner** (`ubuntu-24.04`), against the real `docker compose` stack (the same images a reviewer starts). The local runs
 (sections 4-6) stay as an additional, honest second source.
 
-**Status: not run yet.** The table is filled in after the first run of the workflow `load.yml`; until then it has no numbers on
-purpose (nothing here is estimated).
+**Status: run once** — [https://github.com/INextYP/exchange-hub/actions/runs/51348475424](https://github.com/INextYP/exchange-hub/actions/runs/51348475424) (2026-12-23, commit `c4bcc0b`, the merge of PR8). The artifact `load-results` of
+that run holds the result and the runner characteristics; copies are in `docs/performance-results/ci-5000.json` and
+`docs/performance-results/ci-5000-runner.txt`.
 
 ### How to run it again
 
@@ -76,18 +77,51 @@ required check. It builds and starts `app` + `emulator` (+ their two PostgreSQL 
 The load generator, the application, the emulator and both databases run on the same runner VM (as locally), so the numbers
 include their competition for the CPUs; the runner characteristics are in `runner.txt`.
 
-### Results of the CI run (to be filled in after the run of `load.yml`)
+### Results of the CI run
 
-Run: `заполняется после запуска workflow load.yml` (link, date, commit) · Runner: `заполняется после запуска workflow load.yml`
-(image, CPUs, RAM from `runner.txt`) · Seed 5000, 20 users, 300 s after 60 s warm-up.
+Run: [51348475424](https://github.com/INextYP/exchange-hub/actions/runs/51348475424), 2026-12-23, commit `c4bcc0b` · Runner: GitHub-hosted `ubuntu-24.04` (image ubuntu24 20261129.29.1),
+4 vCPU AMD EPYC 9V45, 15 GiB RAM, Docker 28.0.4, Node 24.22.3 · Seed 5000 (4709 emulator operations before the run), 20 users
+(12 initiators, 5 operators, 3 supervisors), 300 s after 60 s warm-up, one run.
 
 | Endpoint | Count | Errors | p50 ms | p95 ms | p99 ms | max ms | req/s |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| _заполняется после запуска workflow load.yml_ | | | | | | | |
-| **All requests** | | | | | | | |
+| GET /api/audit | 62 | 0 | 2.4 | 3.6 | 5.2 | 5.2 | 0.2 |
+| GET /api/audit?taskId | 34 | 0 | 1.7 | 2.7 | 3.5 | 3.5 | 0.1 |
+| GET /api/operator/quarantine | 75 | 0 | 1.4 | 2.6 | 3.3 | 3.3 | 0.3 |
+| GET /api/operator/queue | 494 | 0 | 2.8 | 4.1 | 5.3 | 6.4 | 1.6 |
+| GET /api/operator/tasks/{id} (card) | 168 | 0 | 1.9 | 3.2 | 3.8 | 6 | 0.6 |
+| GET /api/reconciliation/runs/latest | 28 | 0 | 1.4 | 2.9 | 3.9 | 3.9 | 0.1 |
+| GET /api/reports/completion | 61 | 0 | 6 | 8.3 | 8.7 | 8.7 | 0.2 |
+| GET /api/tasks (own, filter) | 118 | 0 | 2.3 | 3.8 | 4.9 | 5.9 | 0.4 |
+| GET /api/tasks (own, page) | 389 | 0 | 1.9 | 3.2 | 4.3 | 6.4 | 1.3 |
+| GET /api/tasks (registry, filter/page) | 264 | 0 | 2.5 | 4.2 | 5.8 | 7.6 | 0.9 |
+| GET /api/tasks/{id} | 297 | 0 | 1.3 | 2.6 | 5.8 | 8.3 | 1 |
+| GET /api/tasks/{id} (own new) | 107 | 0 | 1.4 | 2.5 | 2.7 | 5.1 | 0.4 |
+| poll: integration status | 375 | 0 | 1.5 | 2.5 | 3.4 | 4.8 | 1.3 |
+| poll: my tasks | 900 | 0 | 1.9 | 3.1 | 3.8 | 7.8 | 3 |
+| poll: registry | 225 | 0 | 2 | 3.1 | 3.9 | 6 | 0.8 |
+| POST /api/reconciliation/runs | 3 | 0 | 2 | 3.3 | 3.3 | 3.3 | 0 |
+| POST /api/tasks (create) | 202 | 0 | 2.9 | 4.7 | 6.3 | 7.6 | 0.7 |
+| POST /api/tasks (replay) | 24 | 0 | 1.8 | 3.9 | 4.3 | 4.3 | 0.1 |
+| POST /api/tasks/similar | 103 | 0 | 1.7 | 3.2 | 4.9 | 6.1 | 0.3 |
+| reconciliation: time to complete (server startedAt to finishedAt) | 3 | 0 | 91 | 123 | 123 | 123 | 0 |
+| **All requests** | 3932 | 0 | 2.1 | 3.8 | 6.1 | 123 | 13.1 |
 
-Criteria C1-C6 (section 3) are judged on this table once it exists. A note per criterion is added with it; if one fails, it
-is reported as a failure in section 7.
+Emulator: 4986 operations, 4986 executions, `operationsExecutedMoreThanOnce = 0`; `inFlightAtEnd` 0.
+
+| Criterion | CI run |
+|---|---|
+| C1 errors 0 % | **pass**: 0 of 3932 |
+| C2 reads p95 < 300 ms, p99 < 1000 ms | **pass**: the worst read p95 is 4.2 ms (registry with filters), the worst read p99 5.8 ms |
+| C3 create p95 < 500 ms, similar p95 < 300 ms | **pass**: 4.7 ms and 3.2 ms |
+| C4 report p95 < 2000 ms, reconciliation start p95 < 300 ms | **pass**: report 8.3 ms; start (202) 3.3 ms — only 3 starts in the run (the other attempts met a running one), so it is the maximum of 3, not a percentile. Time to complete (informational): 91-123 ms over 3 runs |
+| C5 `operationsExecutedMoreThanOnce = 0` | **pass**: 0 after 4986 operations |
+| C6 app up for the whole run | **pass**: the workflow finished normally |
+
+Why it is an order of magnitude faster than the local runs (p95 3.8 ms against 46-65 ms): on the runner nothing else competes
+for the CPUs, PostgreSQL runs on Linux in a container, and the stack is the compose images; locally the same four processes
+shared a Windows machine with other agents' builds. This is one run; the local runs below are the second, noisier source,
+and the bottleneck analysis (plans, indexes, count cap) does not depend on the machine.
 
 ## 4. Additional: the local machine, environment
 
