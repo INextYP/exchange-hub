@@ -5,6 +5,7 @@ import { api } from "../api/endpoints";
 import { ApiError } from "../api/client";
 import type { InboundMessage, TaskDetails } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
+import { DemoMarker } from "../components/DemoMarker";
 import { ActionDialog } from "../components/ActionDialog";
 import { DECISION_LABELS, OPERATION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
 import { POLL_MS } from "../lib/polling";
@@ -108,6 +109,7 @@ export function OperatorCardPage() {
         <h1>
           {OPERATION_LABELS[t.operationType]} · {t.reference}
         </h1>
+        <DemoMarker task={t} />
         <div className="status-line">
           <span className="chip">{STATE_LABELS[t.state]}</span>
           <StatusBadge status={t.userStatus} />

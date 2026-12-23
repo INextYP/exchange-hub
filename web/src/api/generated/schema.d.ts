@@ -494,7 +494,7 @@ export interface paths {
         put?: never;
         /**
          * Run one scenario — reset emulator faults, switch on the scenario's fault and create the task it needs (H21)
-         * @description The created task belongs to the demo initiator `initiator1`, so the initiator's screens show it too; the audit entry `DEMO_SCENARIO_RUN` names the operator who pressed the button. Faults switched on by a previous scenario are reset first.
+         * @description The created task belongs to the demo initiator `initiator1`, so the initiator's screens show it too, and carries `TaskView.demoScenario`. Its creation audit entry and the `DEMO_SCENARIO_RUN` entry name the operator who pressed the button as the actor, with the scenario id in details — never `initiator1` (H22). Faults switched on by a previous scenario are reset first.
          */
         post: operations["runDemoScenario"];
         delete?: never;
@@ -643,6 +643,11 @@ export interface components {
             updatedAt: string;
             /** Format: int64 */
             version: number;
+            /**
+             * @description Set when the task was created by a demo scenario button (H22): the task belongs to the demo initiator, but the operator who pressed the button is the actor of its creation audit entry. Shown in the card and the registry.
+             * @enum {string|null}
+             */
+            demoScenario?: "LOST_RESPONSE" | "UNAVAILABLE" | "DUPLICATE_DELIVERY" | "DELAYED_RESULT" | "REJECTED" | "RESULT_AFTER_MANUAL_CLOSE" | "GARBAGE_MESSAGE" | "MISSING_EXTERNALLY" | null;
             /** @description Plain-language milestones for the initiator (no technical details). */
             timeline?: {
                 /** Format: date-time */

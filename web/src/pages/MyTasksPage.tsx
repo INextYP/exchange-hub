@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../api/endpoints";
 import { StatusBadge } from "../components/StatusBadge";
+import { DemoMarker } from "../components/DemoMarker";
 import { Pagination } from "../components/Pagination";
 import { OPERATION_LABELS, fmtDate } from "../lib/format";
 import { POLL_MS } from "../lib/polling";
@@ -47,7 +48,7 @@ export function MyTasksPage() {
               <td>{fmtDate(t.createdAt)}</td>
               <td>{OPERATION_LABELS[t.operationType]}</td>
               <td>
-                <Link to={`/tasks/${t.id}`}>{t.reference}</Link>
+                <Link to={`/tasks/${t.id}`}>{t.reference}</Link> <DemoMarker task={t} compact />
               </td>
               <td>
                 <StatusBadge status={t.userStatus} />

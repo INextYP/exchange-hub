@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../api/endpoints";
 import type { OperationType, TaskListParams, TaskState } from "../api/types";
 import { Pagination } from "../components/Pagination";
+import { DemoMarker } from "../components/DemoMarker";
 import { OPERATION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
 import { POLL_MS } from "../lib/polling";
 
@@ -151,7 +152,7 @@ export function RegistryPage() {
               <td>{t.initiator}</td>
               <td>{OPERATION_LABELS[t.operationType]}</td>
               <td>
-                <Link to={`/operator/tasks/${t.id}`}>{t.reference}</Link>
+                <Link to={`/operator/tasks/${t.id}`}>{t.reference}</Link> <DemoMarker task={t} compact />
               </td>
               <td>
                 <span className={`badge badge-${t.userStatus.tone}`}>{STATE_LABELS[t.state]}</span>

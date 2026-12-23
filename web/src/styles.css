@@ -73,3 +73,4 @@ button.link { border: 0; background: none; color: var(--primary); padding: 0; te
 .faults { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; margin-top: 10px; }
 .demo-hint { margin-top: 16px; font-size: 13px; }
 .scenario-result { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 4px; }
+.chip-demo { background: #dcd2f5; }

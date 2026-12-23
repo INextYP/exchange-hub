@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/endpoints";
 import { ApiError } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
+import { DemoMarker } from "../components/DemoMarker";
 import { OPERATION_LABELS, fmtDate } from "../lib/format";
 import { actionErrorText } from "../lib/errors";
 import { POLL_MS } from "../lib/polling";
@@ -51,6 +52,7 @@ export function TaskCardPage() {
       <h1>
         {OPERATION_LABELS[t.operationType]} · {t.reference}
       </h1>
+      <DemoMarker task={t} />
       <div className="status-line">
         <StatusBadge status={s} />
       </div>
