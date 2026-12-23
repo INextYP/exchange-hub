@@ -1,42 +1,42 @@
 {
-  "generated_at": "2026-12-21T17:40:14.232+03:00",
+  "generated_at": "2026-12-23T17:44:27.518+03:00",
   "t0": "2026-12-21T14:44:23+03:00",
-  "submitted_at": "2026-12-21T17:40:14.230+03:00",
-  "calendar_duration_seconds": 10551,
+  "submitted_at": "2026-12-23T17:44:27.518+03:00",
+  "calendar_duration_seconds": 183605,
   "calendar_duration_note": "T0 (PROGRESS.md, первая строка) → время итогового коммита",
-  "sessions_wall_time_sum_seconds": 15169,
+  "sessions_wall_time_sum_seconds": 296869,
   "sessions_wall_time_note": "сумма (конец − начало) по всем сессиям и субагентам; параллельные сессии суммируются, поэтому может превышать календарную длительность",
-  "sessions_active_time_sum_seconds": 10548,
+  "sessions_active_time_sum_seconds": 85206,
   "sessions_active_time_note": "сумма интервалов между соседними записями транскрипта, паузы длиннее 5 мин не учитываются",
   "tokens_total": {
-    "input_tokens": 866,
-    "output_tokens": 672948,
-    "cache_creation_input_tokens": 1735938,
-    "cache_read_input_tokens": 79926496
+    "input_tokens": 5304,
+    "output_tokens": 2611807,
+    "cache_creation_input_tokens": 9263246,
+    "cache_read_input_tokens": 439504220
   },
   "tokens_by_model": {
     "claude-opus-5-5": {
-      "input_tokens": 710,
-      "output_tokens": 519405,
-      "cache_creation_input_tokens": 1149715,
-      "cache_read_input_tokens": 68410115
+      "input_tokens": 2846,
+      "output_tokens": 1313380,
+      "cache_creation_input_tokens": 4169823,
+      "cache_read_input_tokens": 253756926
     },
     "claude-haiku-5-5": {
-      "input_tokens": 16,
-      "output_tokens": 16857,
-      "cache_creation_input_tokens": 161201,
-      "cache_read_input_tokens": 198965
+      "input_tokens": 28,
+      "output_tokens": 24083,
+      "cache_creation_input_tokens": 245685,
+      "cache_read_input_tokens": 393696
     },
     "claude-sonnet-5-5": {
-      "input_tokens": 140,
-      "output_tokens": 136686,
-      "cache_creation_input_tokens": 425022,
-      "cache_read_input_tokens": 11317416
+      "input_tokens": 2430,
+      "output_tokens": 1274344,
+      "cache_creation_input_tokens": 4847738,
+      "cache_read_input_tokens": 185353598
     }
   },
   "tokens_note": "из поля message.usage транскриптов, по одному разу на message.id; cache_* — входные токены из кеша/в кеш",
-  "tool_calls_total": 546,
-  "sessions_count": 7,
+  "tool_calls_total": 2708,
+  "sessions_count": 37,
   "cost": null,
   "currency": null,
   "cost_note": "подписка Claude, стоимость за токены недоступна",
@@ -49,34 +49,34 @@
       "type": "main",
       "model": "claude-opus-5-5",
       "usage": {
-        "input_tokens": 564,
-        "output_tokens": 407076,
-        "cache_creation_input_tokens": 648870,
-        "cache_read_input_tokens": 59807035
+        "input_tokens": 2124,
+        "output_tokens": 954213,
+        "cache_creation_input_tokens": 2187423,
+        "cache_read_input_tokens": 215610881
       },
       "usage_by_model": {
         "claude-opus-5-5": {
-          "input_tokens": 564,
-          "output_tokens": 407076,
-          "cache_creation_input_tokens": 648870,
-          "cache_read_input_tokens": 59807035
+          "input_tokens": 2124,
+          "output_tokens": 954213,
+          "cache_creation_input_tokens": 2187423,
+          "cache_read_input_tokens": 215610881
         }
       },
-      "tool_calls": 368,
+      "tool_calls": 1049,
       "tool_calls_by_name": {
-        "Read": 9,
-        "Bash": 203,
-        "Agent": 6,
-        "Write": 73,
-        "Edit": 75,
-        "PowerShell": 1,
-        "SendMessage": 1
+        "Read": 21,
+        "Bash": 802,
+        "Agent": 36,
+        "Write": 88,
+        "Edit": 79,
+        "PowerShell": 6,
+        "SendMessage": 17
       },
-      "user_prompts": 10,
-      "assistant_messages": 272,
+      "user_prompts": 67,
+      "assistant_messages": 991,
       "api_errors": 0,
-      "wall_seconds": 10567,
-      "active_seconds": 6985
+      "wall_seconds": 183622,
+      "active_seconds": 29161
     },
     {
       "id": "ac6a8b8d7f19348db",
@@ -209,32 +209,33 @@
       "type": "subagent",
       "model": "claude-sonnet-5-5",
       "usage": {
-        "input_tokens": 140,
-        "output_tokens": 136686,
-        "cache_creation_input_tokens": 425022,
-        "cache_read_input_tokens": 11317416
+        "input_tokens": 188,
+        "output_tokens": 160436,
+        "cache_creation_input_tokens": 718616,
+        "cache_read_input_tokens": 17425608
       },
       "usage_by_model": {
         "claude-sonnet-5-5": {
-          "input_tokens": 140,
-          "output_tokens": 136686,
-          "cache_creation_input_tokens": 425022,
-          "cache_read_input_tokens": 11317416
+          "input_tokens": 188,
+          "output_tokens": 160436,
+          "cache_creation_input_tokens": 718616,
+          "cache_read_input_tokens": 17425608
         }
       },
-      "tool_calls": 80,
+      "tool_calls": 102,
       "tool_calls_by_name": {
-        "Bash": 60,
+        "Bash": 79,
         "Write": 10,
-        "SubagentHandback": 2,
+        "SubagentHandback": 3,
         "Edit": 7,
-        "ToolSearch": 1
+        "ToolSearch": 2,
+        "SendMessage": 1
       },
       "user_prompts": 1,
-      "assistant_messages": 65,
+      "assistant_messages": 88,
       "api_errors": 0,
-      "wall_seconds": 3175,
-      "active_seconds": 2137
+      "wall_seconds": 57087,
+      "active_seconds": 2633
     },
     {
       "id": "a9d1fa943d2f2bcf6",
@@ -267,6 +268,957 @@
       "api_errors": 0,
       "wall_seconds": 380,
       "active_seconds": 380
+    },
+    {
+      "id": "a3ea877221377f635",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 174,
+        "output_tokens": 140895,
+        "cache_creation_input_tokens": 494379,
+        "cache_read_input_tokens": 17247102
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 174,
+          "output_tokens": 140895,
+          "cache_creation_input_tokens": 494379,
+          "cache_read_input_tokens": 17247102
+        }
+      },
+      "tool_calls": 96,
+      "tool_calls_by_name": {
+        "Bash": 80,
+        "Read": 2,
+        "Edit": 7,
+        "ToolSearch": 1,
+        "SubagentHandback": 2,
+        "Write": 2,
+        "Monitor": 2
+      },
+      "user_prompts": 1,
+      "assistant_messages": 85,
+      "api_errors": 0,
+      "wall_seconds": 5089,
+      "active_seconds": 4062
+    },
+    {
+      "id": "a94f85925da2d6494",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 56,
+        "output_tokens": 25284,
+        "cache_creation_input_tokens": 150740,
+        "cache_read_input_tokens": 2665146
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 56,
+          "output_tokens": 25284,
+          "cache_creation_input_tokens": 150740,
+          "cache_read_input_tokens": 2665146
+        }
+      },
+      "tool_calls": 28,
+      "tool_calls_by_name": {
+        "Bash": 26,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 27,
+      "api_errors": 0,
+      "wall_seconds": 567,
+      "active_seconds": 567
+    },
+    {
+      "id": "acba3326847e3e49a",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-haiku-5-5",
+      "usage": {
+        "input_tokens": 12,
+        "output_tokens": 7226,
+        "cache_creation_input_tokens": 84484,
+        "cache_read_input_tokens": 194731
+      },
+      "usage_by_model": {
+        "claude-haiku-5-5": {
+          "input_tokens": 12,
+          "output_tokens": 7226,
+          "cache_creation_input_tokens": 84484,
+          "cache_read_input_tokens": 194731
+        }
+      },
+      "tool_calls": 8,
+      "tool_calls_by_name": {
+        "WebFetch": 7,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 5,
+      "api_errors": 0,
+      "wall_seconds": 43,
+      "active_seconds": 43
+    },
+    {
+      "id": "acde521bf3d2ad9ff",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 190,
+        "output_tokens": 168761,
+        "cache_creation_input_tokens": 588858,
+        "cache_read_input_tokens": 21004065
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 190,
+          "output_tokens": 168761,
+          "cache_creation_input_tokens": 588858,
+          "cache_read_input_tokens": 21004065
+        }
+      },
+      "tool_calls": 94,
+      "tool_calls_by_name": {
+        "PowerShell": 1,
+        "Bash": 88,
+        "Read": 1,
+        "Write": 1,
+        "Monitor": 1,
+        "SubagentHandback": 2
+      },
+      "user_prompts": 1,
+      "assistant_messages": 92,
+      "api_errors": 0,
+      "wall_seconds": 5680,
+      "active_seconds": 4378
+    },
+    {
+      "id": "a3f72fca2f62accc8",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 44,
+        "output_tokens": 27273,
+        "cache_creation_input_tokens": 159963,
+        "cache_read_input_tokens": 2445445
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 44,
+          "output_tokens": 27273,
+          "cache_creation_input_tokens": 159963,
+          "cache_read_input_tokens": 2445445
+        }
+      },
+      "tool_calls": 23,
+      "tool_calls_by_name": {
+        "Bash": 19,
+        "Read": 3,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 21,
+      "api_errors": 0,
+      "wall_seconds": 705,
+      "active_seconds": 705
+    },
+    {
+      "id": "a8c703214dddc168c",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 138,
+        "output_tokens": 63971,
+        "cache_creation_input_tokens": 198357,
+        "cache_read_input_tokens": 9496631
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 138,
+          "output_tokens": 63971,
+          "cache_creation_input_tokens": 198357,
+          "cache_read_input_tokens": 9496631
+        }
+      },
+      "tool_calls": 69,
+      "tool_calls_by_name": {
+        "Bash": 67,
+        "ToolSearch": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 66,
+      "api_errors": 0,
+      "wall_seconds": 2290,
+      "active_seconds": 2290
+    },
+    {
+      "id": "ae419ce88049e4354",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 60,
+        "output_tokens": 28639,
+        "cache_creation_input_tokens": 156437,
+        "cache_read_input_tokens": 3170530
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 60,
+          "output_tokens": 28639,
+          "cache_creation_input_tokens": 156437,
+          "cache_read_input_tokens": 3170530
+        }
+      },
+      "tool_calls": 30,
+      "tool_calls_by_name": {
+        "Bash": 25,
+        "Read": 3,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 29,
+      "api_errors": 0,
+      "wall_seconds": 975,
+      "active_seconds": 975
+    },
+    {
+      "id": "a8687caba4aec4df6",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 68,
+        "output_tokens": 29562,
+        "cache_creation_input_tokens": 122687,
+        "cache_read_input_tokens": 3152680
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 68,
+          "output_tokens": 29562,
+          "cache_creation_input_tokens": 122687,
+          "cache_read_input_tokens": 3152680
+        }
+      },
+      "tool_calls": 35,
+      "tool_calls_by_name": {
+        "Bash": 33,
+        "Monitor": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 34,
+      "api_errors": 0,
+      "wall_seconds": 1365,
+      "active_seconds": 1365
+    },
+    {
+      "id": "aabe0e3aaa1696788",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 58,
+        "output_tokens": 18145,
+        "cache_creation_input_tokens": 99297,
+        "cache_read_input_tokens": 2207200
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 58,
+          "output_tokens": 18145,
+          "cache_creation_input_tokens": 99297,
+          "cache_read_input_tokens": 2207200
+        }
+      },
+      "tool_calls": 29,
+      "tool_calls_by_name": {
+        "Bash": 28,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 28,
+      "api_errors": 0,
+      "wall_seconds": 1167,
+      "active_seconds": 1167
+    },
+    {
+      "id": "a062efeb0f04502f6",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 94,
+        "output_tokens": 41253,
+        "cache_creation_input_tokens": 201489,
+        "cache_read_input_tokens": 6482369
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 94,
+          "output_tokens": 41253,
+          "cache_creation_input_tokens": 201489,
+          "cache_read_input_tokens": 6482369
+        }
+      },
+      "tool_calls": 47,
+      "tool_calls_by_name": {
+        "Bash": 45,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 44,
+      "api_errors": 0,
+      "wall_seconds": 2489,
+      "active_seconds": 2489
+    },
+    {
+      "id": "a897f79f7ddc3d6db",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 70,
+        "output_tokens": 38210,
+        "cache_creation_input_tokens": 157945,
+        "cache_read_input_tokens": 3774784
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 70,
+          "output_tokens": 38210,
+          "cache_creation_input_tokens": 157945,
+          "cache_read_input_tokens": 3774784
+        }
+      },
+      "tool_calls": 38,
+      "tool_calls_by_name": {
+        "Bash": 33,
+        "Edit": 3,
+        "ToolSearch": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 33,
+      "api_errors": 0,
+      "wall_seconds": 1272,
+      "active_seconds": 1272
+    },
+    {
+      "id": "af503d9ea1471c162",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 80,
+        "output_tokens": 32420,
+        "cache_creation_input_tokens": 202796,
+        "cache_read_input_tokens": 5426758
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 80,
+          "output_tokens": 32420,
+          "cache_creation_input_tokens": 202796,
+          "cache_read_input_tokens": 5426758
+        }
+      },
+      "tool_calls": 40,
+      "tool_calls_by_name": {
+        "Bash": 36,
+        "Read": 1,
+        "Write": 1,
+        "ToolSearch": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 38,
+      "api_errors": 0,
+      "wall_seconds": 604,
+      "active_seconds": 604
+    },
+    {
+      "id": "a17a3b32f5e89271a",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 118,
+        "output_tokens": 45882,
+        "cache_creation_input_tokens": 165259,
+        "cache_read_input_tokens": 6749570
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 118,
+          "output_tokens": 45882,
+          "cache_creation_input_tokens": 165259,
+          "cache_read_input_tokens": 6749570
+        }
+      },
+      "tool_calls": 57,
+      "tool_calls_by_name": {
+        "Bash": 52,
+        "Write": 1,
+        "ToolSearch": 2,
+        "TaskStop": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 56,
+      "api_errors": 0,
+      "wall_seconds": 1541,
+      "active_seconds": 1541
+    },
+    {
+      "id": "aa9e6e40bd5ad645a",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 118,
+        "output_tokens": 46488,
+        "cache_creation_input_tokens": 163838,
+        "cache_read_input_tokens": 7132170
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 118,
+          "output_tokens": 46488,
+          "cache_creation_input_tokens": 163838,
+          "cache_read_input_tokens": 7132170
+        }
+      },
+      "tool_calls": 63,
+      "tool_calls_by_name": {
+        "Bash": 56,
+        "ToolSearch": 2,
+        "TaskStop": 4,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 56,
+      "api_errors": 0,
+      "wall_seconds": 3009,
+      "active_seconds": 3009
+    },
+    {
+      "id": "ac4cced5bfb881af2",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 122,
+        "output_tokens": 74448,
+        "cache_creation_input_tokens": 168497,
+        "cache_read_input_tokens": 7598802
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 122,
+          "output_tokens": 74448,
+          "cache_creation_input_tokens": 168497,
+          "cache_read_input_tokens": 7598802
+        }
+      },
+      "tool_calls": 60,
+      "tool_calls_by_name": {
+        "Bash": 55,
+        "Read": 2,
+        "PowerShell": 2,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 59,
+      "api_errors": 0,
+      "wall_seconds": 2605,
+      "active_seconds": 2605
+    },
+    {
+      "id": "a34f04716c7a07639",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 60,
+        "output_tokens": 28674,
+        "cache_creation_input_tokens": 165698,
+        "cache_read_input_tokens": 3273005
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 60,
+          "output_tokens": 28674,
+          "cache_creation_input_tokens": 165698,
+          "cache_read_input_tokens": 3273005
+        }
+      },
+      "tool_calls": 32,
+      "tool_calls_by_name": {
+        "Bash": 30,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 30,
+      "api_errors": 0,
+      "wall_seconds": 362,
+      "active_seconds": 362
+    },
+    {
+      "id": "aa218383239171c24",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 136,
+        "output_tokens": 51099,
+        "cache_creation_input_tokens": 159110,
+        "cache_read_input_tokens": 7995650
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 136,
+          "output_tokens": 51099,
+          "cache_creation_input_tokens": 159110,
+          "cache_read_input_tokens": 7995650
+        }
+      },
+      "tool_calls": 68,
+      "tool_calls_by_name": {
+        "Bash": 66,
+        "Monitor": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 68,
+      "api_errors": 0,
+      "wall_seconds": 2671,
+      "active_seconds": 2671
+    },
+    {
+      "id": "a600a6e45422e853e",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 470,
+        "output_tokens": 201640,
+        "cache_creation_input_tokens": 795622,
+        "cache_read_input_tokens": 48619550
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 470,
+          "output_tokens": 201640,
+          "cache_creation_input_tokens": 795622,
+          "cache_read_input_tokens": 48619550
+        }
+      },
+      "tool_calls": 244,
+      "tool_calls_by_name": {
+        "Bash": 221,
+        "Write": 9,
+        "ToolSearch": 1,
+        "Monitor": 3,
+        "Edit": 6,
+        "SubagentHandback": 2,
+        "Read": 2
+      },
+      "user_prompts": 2,
+      "assistant_messages": 230,
+      "api_errors": 0,
+      "wall_seconds": 11129,
+      "active_seconds": 10711
+    },
+    {
+      "id": "a16824ee8bee9112e",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 30,
+        "output_tokens": 13536,
+        "cache_creation_input_tokens": 95449,
+        "cache_read_input_tokens": 925608
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 30,
+          "output_tokens": 13536,
+          "cache_creation_input_tokens": 95449,
+          "cache_read_input_tokens": 925608
+        }
+      },
+      "tool_calls": 18,
+      "tool_calls_by_name": {
+        "Bash": 15,
+        "Read": 2,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 14,
+      "api_errors": 0,
+      "wall_seconds": 162,
+      "active_seconds": 162
+    },
+    {
+      "id": "a5083fc104209ed7d",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 28,
+        "output_tokens": 12276,
+        "cache_creation_input_tokens": 85891,
+        "cache_read_input_tokens": 840680
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 28,
+          "output_tokens": 12276,
+          "cache_creation_input_tokens": 85891,
+          "cache_read_input_tokens": 840680
+        }
+      },
+      "tool_calls": 15,
+      "tool_calls_by_name": {
+        "Bash": 14,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 14,
+      "api_errors": 0,
+      "wall_seconds": 185,
+      "active_seconds": 185
+    },
+    {
+      "id": "a2466cd65fa6cb233",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 36,
+        "output_tokens": 12944,
+        "cache_creation_input_tokens": 55937,
+        "cache_read_input_tokens": 1176226
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 36,
+          "output_tokens": 12944,
+          "cache_creation_input_tokens": 55937,
+          "cache_read_input_tokens": 1176226
+        }
+      },
+      "tool_calls": 18,
+      "tool_calls_by_name": {
+        "Bash": 17,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 18,
+      "api_errors": 0,
+      "wall_seconds": 290,
+      "active_seconds": 290
+    },
+    {
+      "id": "a4ba853c02817fee9",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 68,
+        "output_tokens": 25158,
+        "cache_creation_input_tokens": 147381,
+        "cache_read_input_tokens": 3395707
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 68,
+          "output_tokens": 25158,
+          "cache_creation_input_tokens": 147381,
+          "cache_read_input_tokens": 3395707
+        }
+      },
+      "tool_calls": 34,
+      "tool_calls_by_name": {
+        "Bash": 30,
+        "Read": 2,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 33,
+      "api_errors": 0,
+      "wall_seconds": 338,
+      "active_seconds": 338
+    },
+    {
+      "id": "a322d856a4ac5fca4",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 60,
+        "output_tokens": 20611,
+        "cache_creation_input_tokens": 117363,
+        "cache_read_input_tokens": 2350910
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 60,
+          "output_tokens": 20611,
+          "cache_creation_input_tokens": 117363,
+          "cache_read_input_tokens": 2350910
+        }
+      },
+      "tool_calls": 31,
+      "tool_calls_by_name": {
+        "Bash": 29,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 29,
+      "api_errors": 0,
+      "wall_seconds": 332,
+      "active_seconds": 332
+    },
+    {
+      "id": "a4dbf7c9a200140a0",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 52,
+        "output_tokens": 15136,
+        "cache_creation_input_tokens": 88483,
+        "cache_read_input_tokens": 1717732
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 52,
+          "output_tokens": 15136,
+          "cache_creation_input_tokens": 88483,
+          "cache_read_input_tokens": 1717732
+        }
+      },
+      "tool_calls": 32,
+      "tool_calls_by_name": {
+        "Bash": 24,
+        "bash": 1,
+        "Edit": 5,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 25,
+      "api_errors": 0,
+      "wall_seconds": 761,
+      "active_seconds": 761
+    },
+    {
+      "id": "a42c6ff6c5e9a7eba",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 166,
+        "output_tokens": 66545,
+        "cache_creation_input_tokens": 199428,
+        "cache_read_input_tokens": 12225943
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 166,
+          "output_tokens": 66545,
+          "cache_creation_input_tokens": 199428,
+          "cache_read_input_tokens": 12225943
+        }
+      },
+      "tool_calls": 85,
+      "tool_calls_by_name": {
+        "Bash": 81,
+        "Monitor": 3,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 83,
+      "api_errors": 0,
+      "wall_seconds": 4447,
+      "active_seconds": 4447
+    },
+    {
+      "id": "a9450a1457a039138",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 48,
+        "output_tokens": 19206,
+        "cache_creation_input_tokens": 127219,
+        "cache_read_input_tokens": 2081687
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 48,
+          "output_tokens": 19206,
+          "cache_creation_input_tokens": 127219,
+          "cache_read_input_tokens": 2081687
+        }
+      },
+      "tool_calls": 24,
+      "tool_calls_by_name": {
+        "Bash": 21,
+        "Read": 1,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 23,
+      "api_errors": 0,
+      "wall_seconds": 359,
+      "active_seconds": 359
+    },
+    {
+      "id": "a70a141c0298781e2",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 122,
+        "output_tokens": 44273,
+        "cache_creation_input_tokens": 145396,
+        "cache_read_input_tokens": 7490377
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 122,
+          "output_tokens": 44273,
+          "cache_creation_input_tokens": 145396,
+          "cache_read_input_tokens": 7490377
+        }
+      },
+      "tool_calls": 60,
+      "tool_calls_by_name": {
+        "Bash": 57,
+        "Monitor": 1,
+        "PowerShell": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 59,
+      "api_errors": 0,
+      "wall_seconds": 3049,
+      "active_seconds": 3049
+    },
+    {
+      "id": "aa7725f47e7dc4f19",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 38,
+        "output_tokens": 13892,
+        "cache_creation_input_tokens": 98808,
+        "cache_read_input_tokens": 1270261
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 38,
+          "output_tokens": 13892,
+          "cache_creation_input_tokens": 98808,
+          "cache_read_input_tokens": 1270261
+        }
+      },
+      "tool_calls": 20,
+      "tool_calls_by_name": {
+        "Bash": 18,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 18,
+      "api_errors": 0,
+      "wall_seconds": 397,
+      "active_seconds": 397
+    },
+    {
+      "id": "adf49d9cc13329805",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-opus-5-5",
+      "usage": {
+        "input_tokens": 72,
+        "output_tokens": 27297,
+        "cache_creation_input_tokens": 168067,
+        "cache_read_input_tokens": 3893097
+      },
+      "usage_by_model": {
+        "claude-opus-5-5": {
+          "input_tokens": 72,
+          "output_tokens": 27297,
+          "cache_creation_input_tokens": 168067,
+          "cache_read_input_tokens": 3893097
+        }
+      },
+      "tool_calls": 37,
+      "tool_calls_by_name": {
+        "Bash": 30,
+        "Read": 5,
+        "Write": 1,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 36,
+      "api_errors": 0,
+      "wall_seconds": 581,
+      "active_seconds": 581
+    },
+    {
+      "id": "ae6ba0cef520c2412",
+      "parent_id": "99cfbc45-6752-4916-bd65-3faa83e635a8",
+      "type": "subagent",
+      "model": "claude-sonnet-5-5",
+      "usage": {
+        "input_tokens": 42,
+        "output_tokens": 27228,
+        "cache_creation_input_tokens": 130283,
+        "cache_read_input_tokens": 1661270
+      },
+      "usage_by_model": {
+        "claude-sonnet-5-5": {
+          "input_tokens": 42,
+          "output_tokens": 27228,
+          "cache_creation_input_tokens": 130283,
+          "cache_read_input_tokens": 1661270
+        }
+      },
+      "tool_calls": 24,
+      "tool_calls_by_name": {
+        "Bash": 18,
+        "Write": 5,
+        "SubagentHandback": 1
+      },
+      "user_prompts": 1,
+      "assistant_messages": 20,
+      "api_errors": 0,
+      "wall_seconds": 269,
+      "active_seconds": 269
     }
   ]
 }
