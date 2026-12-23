@@ -45,7 +45,7 @@ abstract class AcceptanceTest {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("unavailable", false);
         m.put("loseResponseNext", 0);
-        m.put("loseResponseDelayMs", 1500);
+        m.put("loseResponseDelayMs", 6000); // above the harness read timeout (5 s, TestSystem), so a lost response really is lost
         m.put("rejectContentNext", 0);
         m.put("duplicateDeliveryNext", 0);
         m.put("resultDelayMs", 0);

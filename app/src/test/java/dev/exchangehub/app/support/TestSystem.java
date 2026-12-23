@@ -125,8 +125,11 @@ public final class TestSystem {
         props.put("exchange-hub.emulator.base-url", emulatorUrl());
         props.put("exchange-hub.emulator.client-token", CLIENT_TOKEN);
         props.put("exchange-hub.emulator.admin-token", ADMIN_TOKEN);
-        props.put("exchange-hub.emulator.connect-timeout", "500ms");
-        props.put("exchange-hub.emulator.read-timeout", "500ms");
+        // H25: the production budgets (application.yml). 500 ms read timeout fired on a loaded machine and made sRace4 (the
+        // app recorded OUTCOME_UNKNOWN, the test then saw 0 submissions) and sDemo1 (503 from the executions proxy) fail once;
+        // forcing a tiny timeout reproduced both failures exactly. A test that wants a lost response sets a delay above this.
+        props.put("exchange-hub.emulator.connect-timeout", "2s");
+        props.put("exchange-hub.emulator.read-timeout", "5s");
         props.put("exchange-hub.inbound.hmac-secret", HMAC_SECRET);
         props.put("exchange-hub.dispatch.scheduler-enabled", "false");
         props.put("exchange-hub.inbound.scheduler-enabled", "false");
