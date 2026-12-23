@@ -42,12 +42,12 @@ public class TaskRepository {
     public boolean insertIfAbsent(NewTask n, Instant now) {
         return jdbc.sql("""
                         insert into tasks (id, initiator_id, idempotency_key, content_hash, operation_type, reference, amount, comment,
-                                           state, version, created_at, updated_at)
-                        values (:id, :initiator, :key, :hash, :type, :ref, :amount, :comment, 'PENDING_DISPATCH', 0, :now, :now)
+                                           state, version, created_at, updated_at, demo_scenario)
+                        values (:id, :initiator, :key, :hash, :type, :ref, :amount, :comment, 'PENDING_DISPATCH', 0, :now, :now, :demo)
                         on conflict (initiator_id, idempotency_key) do nothing""")
                 .param("id", n.id()).param("initiator", n.initiatorId()).param("key", n.idempotencyKey())
                 .param("hash", n.contentHash()).param("type", n.operationType().name()).param("ref", n.reference())
-                .param("amount", n.amount()).param("comment", n.comment()).param("now", ts(now))
+                .param("amount", n.amount()).param("comment", n.comment()).param("now", ts(now)).param("demo", n.demoScenario())
                 .update() == 1;
     }
 
@@ -105,7 +105,7 @@ public class TaskRepository {
                 rs.getString("external_verdict") == null ? null : ExternalVerdict.valueOf(rs.getString("external_verdict")),
                 outcome(rs.getString("external_result_outcome")), rs.getString("external_result_code"),
                 instant(rs, "external_result_received_at"), rs.getBoolean("confirmed_after_manual_close"),
-                instant(rs, "created_at"), instant(rs, "updated_at"));
+                instant(rs, "created_at"), instant(rs, "updated_at"), rs.getString("demo_scenario"));
     }
 
     private static ResultOutcome outcome(String s) {

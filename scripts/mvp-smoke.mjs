@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // MVP smoke run over HTTP against a running stack (docker compose or two bootRun processes), real time, demo users.
-// Usage: node scripts/mvp-smoke.mjs [--app http://localhost:8080] [--emulator http://localhost:8081] [--admin-token <token>]
+// Usage: node scripts/mvp-smoke.mjs [--app http://localhost:8080] [--emulator http://localhost:8081] [--admin-token <token>] [--web http://localhost:3000]
+// --web is optional: without it the web UI checks are skipped (compose serves it on :3000).
 // Defaults match compose.yaml (DEMO-ONLY tokens). Exits 1 on the first failed check, printing what was expected and what came.
 import { randomUUID } from 'node:crypto';
 
@@ -11,6 +12,7 @@ const arg = (name, def) => {
 const APP = arg('app', 'http://localhost:8080');
 const EMU = arg('emulator', 'http://localhost:8081');
 const ADMIN = arg('admin-token', 'DEMO-ONLY-emulator-admin-token');
+const WEB = arg('web', '');
 const TIMEOUT_MS = Number(arg('timeout-ms', '180000'));
 
 class SmokeFailure extends Error { }
@@ -162,6 +164,32 @@ async function main() {
   const rec = await operator.post('/api/reconciliation/runs', {});
   ok(rec.status === 201, 'operator runs a reconciliation', rec.text);
   ok((await supervisor.get('/api/reconciliation/runs/latest')).status === 200, 'supervisor reads the latest reconciliation', '');
+
+  section('demo scenario button: the task is marked and audited under the operator (H21, H22)');
+  const cat = await operator.get('/api/demo/scenarios');
+  ok(cat.status === 200 && cat.json.length === 8, 'eight ready-made demo scenarios', cat.text);
+  ok((await initiator.get('/api/demo/scenarios')).status === 403, 'initiator → demo scenarios 403', '');
+  const runR = await operator.post('/api/demo/scenarios/REJECTED/run', {});
+  ok(runR.status === 200 && runR.json?.taskId, 'operator runs the REJECTED scenario, a task is created', runR.text);
+  const d = runR.json.taskId;
+  const dView = await waitFor('scenario task REJECTED', () => initiator.get(`/api/tasks/${d}`), (r) => r.json?.state === 'REJECTED');
+  ok(dView.json.demoScenario === 'REJECTED', 'initiator1 sees the task marked as created by a demo scenario', dView.json);
+  const need = await initiator.get('/api/tasks?actionRequired=true&size=1');
+  ok(need.json?.totalElements > 0, 'initiator1 has «Нужно ваше действие» > 0 (D01 header counter)', need.json);
+  const dAudit = await supervisor.get(`/api/audit?taskId=${d}`);
+  ok(dAudit.status === 200 && dAudit.json.items.length > 0 && dAudit.json.items.every((e) => e.actor !== 'initiator1'),
+    'audit: nothing on the scenario task is attributed to initiator1', dAudit.json?.items);
+  await operator.post('/api/demo/faults/reset', {});
+
+  if (WEB) {
+    section('web UI is served and proxies the API');
+    const page = await fetch(WEB + '/');
+    ok(page.status === 200 && (await page.text()).includes('id="root"'), 'web UI index page', page.status);
+    const deep = await fetch(WEB + '/operator/queue');
+    ok(deep.status === 200, 'deep link falls back to the SPA', deep.status);
+    ok((await new Session(WEB).get('/api/auth/csrf')).status < 300, '/api through the web container reaches the app', '');
+  }
+
   const stats = (await admin('GET', '/api/v1/admin/stats')).json;
   ok(stats.operationsExecutedMoreThanOnce === 0, 'emulator: no operation executed more than once', stats);
   await finish(0);

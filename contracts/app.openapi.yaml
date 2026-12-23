@@ -609,6 +609,43 @@ paths:
         '202': { description: Scheduled }
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
+  /api/demo/scenarios:
+    get:
+      tags: [demo]
+      operationId: listDemoScenarios
+      x-roles: [OPERATOR]
+      summary: Ready-made demo scenarios, one button each (H21)
+      responses:
+        '200':
+          description: Scenario catalogue in the order the demo walks through it.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DemoScenario' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /api/demo/scenarios/{scenarioId}/run:
+    post:
+      tags: [demo]
+      operationId: runDemoScenario
+      x-roles: [OPERATOR]
+      summary: Run one scenario — reset emulator faults, switch on the scenario's fault and create the task it needs (H21)
+      description: "The created task belongs to the demo initiator `initiator1`, so the initiator's screens show it too, and carries `TaskView.demoScenario`. Its creation audit entry and the `DEMO_SCENARIO_RUN` entry name the operator who pressed the button as the actor, with the scenario id in details — never `initiator1` (H22). Faults switched on by a previous scenario are reset first."
+      parameters:
+        - name: scenarioId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/DemoScenarioId' }
+      responses:
+        '200':
+          description: Scenario started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DemoScenarioRun' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /api/demo/tasks/{taskId}/executions:
     get:
       tags: [demo]
@@ -766,6 +803,9 @@ components:
         actionHint: { type: [string, 'null'] }
         delayNotice: { type: [string, 'null'], description: Shown when attentionRequired }
         reason: { type: [string, 'null'] }
+        hint:
+          description: "Short explanation shown next to the badge (H21). For ACCEPTED_BY_EXTERNAL it says the external system has the task, we wait for the result, and «Выполнено» appears only when the result arrives (D02)."
+          type: [string, 'null']
     TaskInput:
       type: object
       required: [operationType, reference]
@@ -817,6 +857,10 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         version: { type: integer, format: int64 }
+        demoScenario:
+          description: "Set when the task was created by a demo scenario button (H22): the task belongs to the demo initiator, but the operator who pressed the button is the actor of its creation audit entry. Shown in the card and the registry."
+          type: [string, 'null']
+          enum: [LOST_RESPONSE, UNAVAILABLE, DUPLICATE_DELIVERY, DELAYED_RESULT, REJECTED, RESULT_AFTER_MANUAL_CLOSE, GARBAGE_MESSAGE, MISSING_EXTERNALLY, null]
         timeline:
           type: array
           description: Plain-language milestones for the initiator (no technical details).
@@ -1047,6 +1091,29 @@ components:
               completedAt: { type: string, format: date-time }
               resultCode: { type: [string, 'null'] }
               confirmedAfterManualClose: { type: boolean }
+    DemoScenarioId:
+      type: string
+      enum: [LOST_RESPONSE, UNAVAILABLE, DUPLICATE_DELIVERY, DELAYED_RESULT, REJECTED, RESULT_AFTER_MANUAL_CLOSE, GARBAGE_MESSAGE, MISSING_EXTERNALLY]
+    DemoScenario:
+      type: object
+      required: [id, title, decision, description, watch]
+      properties:
+        id: { $ref: '#/components/schemas/DemoScenarioId' }
+        title: { type: string }
+        decision: { type: string, description: 'Which disputed input it demonstrates, e.g. D03.' }
+        description: { type: string }
+        watch:
+          type: array
+          description: What to look at after pressing the button, in order.
+          items: { type: string }
+    DemoScenarioRun:
+      type: object
+      required: [scenarioId, faults]
+      properties:
+        scenarioId: { $ref: '#/components/schemas/DemoScenarioId' }
+        taskId: { type: [string, 'null'], format: uuid, description: The task created for the scenario; null for GARBAGE_MESSAGE }
+        faults: { $ref: '#/components/schemas/DemoFaults' }
+        message: { type: [string, 'null'] }
     DemoFaults:
       type: object
       description: Same fields as FaultConfig in contracts/emulator.openapi.yaml.

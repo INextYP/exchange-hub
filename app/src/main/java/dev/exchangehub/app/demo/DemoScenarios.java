@@ -1,0 +1,110 @@
+package dev.exchangehub.app.demo;
+
+import dev.exchangehub.app.tasks.OperationType;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * The catalogue of one-button demo scenarios (H21) and the concrete fault values, all in one place. The values are chosen
+ * for the timings of the demo profile: app read timeout 5 s, first retry pause 2 s, result timeout 10 min, so that each
+ * scenario can be followed live in a couple of minutes.
+ */
+final class DemoScenarios {
+
+    /** The initiator the demo tasks belong to. */
+    static final String DEMO_INITIATOR = "initiator1";
+    /** Longer than the app's read timeout (5 s), so the answer to the submit is really lost. */
+    static final int LOSE_RESPONSE_DELAY_MS = 10_000;
+    static final int RESULT_DELAY_MS = 60_000;
+    /** Long enough for the operator to close the task manually before the real result arrives. */
+    static final int EXECUTION_DELAY_MANUAL_CLOSE_MS = 120_000;
+    /** Long enough to see «Принято» and press «forget» before the operation would execute. */
+    static final int EXECUTION_DELAY_MISSING_MS = 300_000;
+
+    record Scenario(String id, String title, String decision, String description, List<String> watch,
+                    Map<String, Object> faults, boolean createsTask, String message) { }
+
+    private static final List<Scenario> ALL = List.of(
+            new Scenario("LOST_RESPONSE", "Потерян ответ после исполнения", "D03",
+                    "Внешняя система выполнила задание, но ответ на отправку не дошёл. Сервис не шлёт повторно вслепую, а сначала спрашивает статус.",
+                    List.of("Карточка оператора: первая попытка с исходом «неизвестно», следом проверка статуса",
+                            "Статус задания становится «Выполнено»",
+                            "Счётчик исполнений в эмуляторе остаётся равным 1"),
+                    faults("loseResponseNext", 1, "loseResponseDelayMs", LOSE_RESPONSE_DELAY_MS), true,
+                    "Включён сбой «потерять ответ». Откройте карточку задания: через несколько секунд задание вернётся к проверке статуса."),
+            new Scenario("UNAVAILABLE", "Внешняя система недоступна", "D05",
+                    "Эмулятор отвечает 503. Сервис не теряет задание и повторяет отправку с растущей паузой.",
+                    List.of("Карточка оператора: попытки с растущей паузой между ними",
+                            "Баннер состояния интеграции вверху",
+                            "Нажмите «Сбросить сбои» в блоке «Для разработчика»: задание уйдёт и выполнится"),
+                    faults("unavailable", true), true,
+                    "Эмулятор «лежит». Чтобы восстановить связь, нажмите «Сбросить сбои»."),
+            new Scenario("DUPLICATE_DELIVERY", "Дубль сообщения с результатом", "D04",
+                    "Внешняя система присылает одно и то же сообщение дважды. Применяется только первое, дубль не меняет задание.",
+                    List.of("Карточка оператора, входящие сообщения: второе помечено «проигнорировано: дубль»",
+                            "Задание «Выполнено», счётчик исполнений равен 1"),
+                    faults("duplicateDeliveryNext", 1), true,
+                    "Следующее сообщение придёт дважды. Откройте карточку задания и смотрите входящие."),
+            new Scenario("DELAYED_RESULT", "Результат приходит с задержкой", "D02",
+                    "Внешняя система приняла задание, но результат придёт только через минуту. До результата «Выполнено» не показывается.",
+                    List.of("Экран инициатора: «Принято внешней системой» и подсказка рядом",
+                            "Через минуту статус становится «Выполнено»"),
+                    faults("resultDelayMs", RESULT_DELAY_MS), true,
+                    "Результат будет примерно через минуту. Откройте задание у инициатора: пока там «Принято внешней системой»."),
+            new Scenario("REJECTED", "Внешняя система отклонила задание", "D01/D02",
+                    "Содержимое отклонено окончательно. Инициатор видит, что нужно его действие, а не «ошибку».",
+                    List.of("Задание «Не выполнено — нужно ваше действие»",
+                            "Счётчик «Нужно ваше действие» в шапке у инициатора",
+                            "Оператор: задание в очереди проблем"),
+                    faults("rejectContentNext", 1), true,
+                    "Следующая отправка будет отклонена. Откройте экран инициатора: появится «Нужно ваше действие»."),
+            new Scenario("RESULT_AFTER_MANUAL_CLOSE", "Результат пришёл после ручного закрытия", "D06",
+                    "Исполнение займёт две минуты. Оператор закрывает задание вручную, а настоящий результат приходит позже и поднимает флаг расхождения.",
+                    List.of("Карточка оператора: закройте задание вручную с причиной",
+                            "Статус у инициатора: «Закрыто оператором, не подтверждено»",
+                            "Через две минуты: флаг расхождения и результат внешней системы в карточке"),
+                    faults("executionDelayMs", EXECUTION_DELAY_MANUAL_CLOSE_MS), true,
+                    "Исполнение займёт около двух минут. Закройте задание вручную в карточке, пока оно «Принято»."),
+            new Scenario("GARBAGE_MESSAGE", "Нечитаемое сообщение от внешней системы", "D05",
+                    "Эмулятор присылает сообщение с верной подписью, но не JSON. Оно не теряется и не ломает приём, а попадает в карантин.",
+                    List.of("Экран «Карантин»: новое сообщение с причиной «нечитаемое»",
+                            "Действия «Обработать заново» и «Разобрано» только у оператора"),
+                    Map.of(), false,
+                    "Сообщение отправлено. Откройте «Карантин»."),
+            new Scenario("MISSING_EXTERNALLY", "Внешняя система «забыла» задание", "D07",
+                    "Задание принято, но внешняя система потеряла его. Сверка находит расхождение и предлагает отправить заново.",
+                    List.of("Дождитесь статуса «Принято» и нажмите «Забыть» у этого задания",
+                            "Экран «Сверка»: запустите сверку",
+                            "Строка «Нет во внешней системе», действие «Отправить повторно», затем «Выполнено»"),
+                    faults("executionDelayMs", EXECUTION_DELAY_MISSING_MS), true,
+                    "Дождитесь «Принято», затем нажмите «Забыть» у задания и запустите сверку."));
+
+    private DemoScenarios() { }
+
+    static List<Scenario> all() {
+        return ALL;
+    }
+
+    static Optional<Scenario> find(String id) {
+        return ALL.stream().filter(s -> s.id().equals(id)).findFirst();
+    }
+
+    /** What every scenario task looks like: valid, below the amount limit, recognisable in the registry. */
+    static OperationType taskType() {
+        return OperationType.ISSUE_CERTIFICATE;
+    }
+
+    static String taskAmount() {
+        return "100.00";
+    }
+
+    private static Map<String, Object> faults(Object... kv) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) {
+            m.put((String) kv[i], kv[i + 1]);
+        }
+        return Map.copyOf(m);
+    }
+}

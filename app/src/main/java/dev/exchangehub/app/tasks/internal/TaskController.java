@@ -35,7 +35,7 @@ class TaskController {
                 t.amount() == null ? null : t.amount().toPlainString(), t.comment(), t.initiator(), t.state().name(),
                 UserStatusMapper.of(t), t.attentionRequired(), t.discrepancy(), t.rejectionAckByInitiator(),
                 t.rejectionAckByOperator(), t.resultCode(), t.resultMessage(), t.completedAt(), t.createdAt(), t.updatedAt(),
-                t.version(), timeline);
+                t.version(), t.demoScenario(), timeline);
     }
 
     @PostMapping

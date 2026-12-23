@@ -57,10 +57,14 @@ public class TaskStateMachine {
             return Optional.empty();
         }
         Task task = repo.find(n.id()).orElseThrow();
-        audit.record(AuditEntry.of(n.initiatorName(), TaskTransition.CREATED.name()).withTask(n.id())
-                .withStates(null, TaskState.PENDING_DISPATCH.name())
-                .withDetails(Map.of("transition", "T1", "operationType", n.operationType().name(), "reference", n.reference())));
-        events.publishEvent(new TaskTransitioned(TaskTransition.CREATED, null, TaskState.PENDING_DISPATCH, task, n.initiatorName(), now));
+        Map<String, Object> details = new LinkedHashMap<>(Map.of("transition", "T1", "operationType", n.operationType().name(), "reference", n.reference()));
+        if (n.demoScenario() != null) {
+            details.put("scenarioId", n.demoScenario());
+            details.put("owner", n.initiatorName());
+        }
+        audit.record(AuditEntry.of(n.auditActor(), TaskTransition.CREATED.name()).withTask(n.id())
+                .withStates(null, TaskState.PENDING_DISPATCH.name()).withDetails(details));
+        events.publishEvent(new TaskTransitioned(TaskTransition.CREATED, null, TaskState.PENDING_DISPATCH, task, n.auditActor(), now));
         return Optional.of(task);
     }
 

@@ -130,7 +130,6 @@ public final class TestSystem {
         props.put("exchange-hub.inbound.hmac-secret", HMAC_SECRET);
         props.put("exchange-hub.dispatch.scheduler-enabled", "false");
         props.put("exchange-hub.inbound.scheduler-enabled", "false");
-        props.put("exchange-hub.demo.enabled", "true");
         props.put("exchange-hub.identity.seed-demo-users", "true"); // off by default (H08); the harness asks for its users
         props.put("spring.profiles.active", "test");
         props.putAll(overrides); // a later duplicate would be joined, not replaced: override the key itself

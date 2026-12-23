@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Initiator-facing use cases: idempotent creation (D01), similar-task hint, registry, acknowledgement (T18). */
 @Service
-class TaskService {
+public class TaskService {
 
     record Created(Task task, boolean replayed, List<TaskDtos.SimilarTaskHint> similar) { }
 
@@ -92,6 +92,22 @@ class TaskService {
                     Instant at = rs.getObject("created_at", java.time.OffsetDateTime.class).toInstant();
                     return new TaskDtos.SimilarTaskHint(rs.getObject("id", UUID.class), at, Duration.between(at, now).toMinutes());
                 }).list();
+    }
+
+    /**
+     * A task owned by the named initiator but created by someone else (the demo scenario button, H22): fresh idempotency
+     * key, same validation, audit and outbox as the initiator's own request; the creation audit entry names {@code actor}
+     * and the scenario. The caller is responsible for who may ask.
+     */
+    @Transactional
+    public Task createOnBehalf(String ownerUsername, String actor, String demoScenario, String operationType, String reference,
+                               String amount, String comment) {
+        var owner = jdbc.sql("select id from users where username = :u").param("u", ownerUsername)
+                .query((rs, n) -> rs.getObject("id", UUID.class))
+                .optional().orElseThrow(() -> ApiException.notFound("User " + ownerUsername + " does not exist"));
+        TaskContent content = TaskContent.of(new TaskDtos.TaskInput(operationType, reference, amount, comment));
+        return machine.create(new NewTask(ids.next(), owner, ownerUsername, ids.next(), content.hash(), content.type(),
+                content.reference(), content.amount(), content.comment(), actor, demoScenario)).orElseThrow();
     }
 
     /** An initiator's foreign task looks nonexistent (404, spec §2). */
