@@ -1,6 +1,6 @@
 {
   "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
-  "green": 100,
+  "green": 101,
   "tests": [
     "AccessControlAcceptanceTest.sSec14_supervisorCannotReadOperatorOnlyRoutes",
     "AccessControlAcceptanceTest.sSec1_initiatorCannotSeeSomeoneElsesTask",
@@ -30,6 +30,7 @@
     "DemoAcceptanceTest.sDemo8_scenarioRunsAndEveryChangeAreAuditedWithTheOperatorAsActor",
     "DemoAcceptanceTest.sDemo9_forgetInjectGarbageAndFaultsProxyWorkAgainstTheRealEmulator",
     "DemoSeedAcceptanceTest.sSeed10_aFailedSeedIsVisibleInHealthAndInTheBannerAndTheDispatcherGateIsOpen",
+    "DemoSeedAcceptanceTest.sSeed11_aDownHealthIsHttp503SoComposeWaitsForTheSeed",
     "DemoSeedAcceptanceTest.sSeed1_bothDatabasesGetTheSameTasksInAPlausibleMix",
     "DemoSeedAcceptanceTest.sSeed2_historyIsConsistentInsideTheAppDatabase",
     "DemoSeedAcceptanceTest.sSeed3_aSecondStartSeedsNothing",
