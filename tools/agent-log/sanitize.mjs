@@ -69,7 +69,8 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [] } 
   }
   // H33: any home directory, not only this machine's spelling of it — 8.3 short names (ALEXAN~1.KRI), other users,
   // the encoded project directory — so the archive passes the same patterns as tools/ci/no-local-paths.mjs
-  add('home-path', /(?:[A-Za-z]:(?:\\|\/)+|(?<![A-Za-z0-9])\/[a-z]\/)Users(?:\\|\/)+[^\\/"'`\s<>]+/gi, () => '<HOME>');
+  add('home-path', /[A-Za-z]:(?:\\+|\/+)Users(?:\\+|\/+)[^\\/"'`\s<>]*/gi, () => '<HOME>');
+  add('home-path', /(?<![A-Za-z0-9])\/[a-z]\/Users\/[^\\/"'`\s<>]*/gi, () => '<HOME>'); // Git Bash: forward slashes only
   add('home-path', /(?:\\)+Users(?:\\)+[^\\/"'`\s<>]*/gi, () => '<HOME>');
   add('home-path', /\b[A-Za-z]--Users-/g, () => '<HOME-ENC>-');
   if (identity.username && identity.username.length >= 3) {
