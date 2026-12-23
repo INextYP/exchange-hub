@@ -61,9 +61,11 @@ test("screenshots of the 12 screens", async ({ browser, playwright, baseURL }) =
     await expect(ini.getByTestId("status-hint")).toBeVisible();
     await shot(ini, "04-initiator-card-accepted");
 
-    // 06b the manual close dialog on the same accepted task (D06)
+    // 06b the manual close dialog (D06), on a task whose execution takes two minutes: the delayed task above may already be
+    // completed by its 15 s result, and then the button is gone (final review of PR9)
+    const slow = await run("RESULT_AFTER_MANUAL_CLOSE");
     const opPage = await pageAs(browser, baseURL, "operator1");
-    await opPage.goto(`/operator/tasks/${delayed}`);
+    await opPage.goto(`/operator/tasks/${slow}`);
     await opPage.getByRole("button", { name: "Закрыть вручную" }).click({ timeout: 20_000 });
     await expect(opPage.getByRole("dialog", { name: "Закрыть вручную" })).toBeVisible();
     await opPage.screenshot({ path: `${OUT}/06b-manual-close-dialog.png`, fullPage: true });
@@ -80,7 +82,11 @@ test("screenshots of the 12 screens", async ({ browser, playwright, baseURL }) =
     await shot(opPage, "06-operator-card");
 
     // 07 Карантин: an unparseable message, answered 2xx and kept for the operator (D05)
+    // the seed already has quarantined messages: wait until the one of this scenario is there, not just any
+    const quarantined = async () => (await (await op.get("/api/operator/quarantine")).json()).totalElements as number;
+    const before = await quarantined();
     await run("GARBAGE_MESSAGE");
+    await expect.poll(quarantined, { timeout: 60_000 }).toBeGreaterThan(before);
     await opPage.goto("/operator/quarantine");
     await expect(opPage.getByText("не разобрать").first()).toBeVisible({ timeout: 60_000 });
     await shot(opPage, "07-quarantine");
