@@ -49,9 +49,49 @@ The run **passes** if all of the following hold for the 300 s measured window on
 Informational, not pass/fail: with 50000 tasks (10x) reads should still have p95 < 500 ms; where they do not, the slow
 query is named in section 7.
 
-## 4. Environment
+## 3a. Основной замер — CI, стандартный раннер
 
-Everything ran on **one machine**, load generator, application, emulator and both PostgreSQL databases together (no Docker on
+The assignment asks for reproducible conditions. The local machine below is shared with other work (the p95 of one endpoint
+varied by about 40 % between runs), so the **main numbers come from a manually started CI run on a standard GitHub-hosted
+runner** (`ubuntu-24.04`), against the real `docker compose` stack (the same images a reviewer starts). The local runs
+(sections 4-6) stay as an additional, honest second source.
+
+**Status: not run yet.** The table is filled in after the first run of the workflow `load.yml`; until then it has no numbers on
+purpose (nothing here is estimated).
+
+### How to run it again
+
+GitHub -> **Actions** -> workflow **load** -> **Run workflow**. Inputs: seed tasks (default 5000), virtual users (20),
+measured seconds (300), warm-up seconds (60). The workflow is only started by hand, never on a pull request, and is not a
+required check. It builds and starts `app` + `emulator` (+ their two PostgreSQL containers) with `docker compose up --build
+--wait`, `DEMO_SEED_TASKS` set from the input, prints the runner characteristics, runs `scripts/load/load.mjs` against
+`localhost:8080` / `:8081` and uploads the artifact **`load-results`**:
+
+| File | Content |
+|---|---|
+| `runner.txt` | runner image and version (`ImageOS`, `ImageVersion`), `nproc`, CPU model, `free -h`, `uname -a`, Docker and Node versions, the inputs, the commit |
+| `load-result.md` | the markdown table (per endpoint count, errors, p50 / p95 / p99 / max, req/s) |
+| `load-result.json` | the full result (status codes, emulator counters before / after, `operationsExecutedMoreThanOnce`) |
+
+The load generator, the application, the emulator and both databases run on the same runner VM (as locally), so the numbers
+include their competition for the CPUs; the runner characteristics are in `runner.txt`.
+
+### Results of the CI run (to be filled in after the run of `load.yml`)
+
+Run: `заполняется после запуска workflow load.yml` (link, date, commit) · Runner: `заполняется после запуска workflow load.yml`
+(image, CPUs, RAM from `runner.txt`) · Seed 5000, 20 users, 300 s after 60 s warm-up.
+
+| Endpoint | Count | Errors | p50 ms | p95 ms | p99 ms | max ms | req/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| _заполняется после запуска workflow load.yml_ | | | | | | | |
+| **All requests** | | | | | | | |
+
+Criteria C1-C6 (section 3) are judged on this table once it exists. A note per criterion is added with it; if one fails, it
+is reported as a failure in section 7.
+
+## 4. Additional: the local machine, environment
+
+Everything below (sections 4-6) was measured locally and is **additional** to section 3a. Everything ran on **one machine**, load generator, application, emulator and both PostgreSQL databases together (no Docker on
 it, see section 9).
 
 | Item | Value (read from the machine, not assumed) |
@@ -68,7 +108,7 @@ it, see section 9).
 The machine was **not dedicated**: other work (builds and tests of parallel sessions on the same server) may have run at the
 same time. That adds noise; see section 9.
 
-## 5. How to reproduce
+## 5. How to reproduce locally (additional)
 
 ```
 ./gradlew :app:bootJar :emulator:bootJar
@@ -92,7 +132,7 @@ emulator's counters before and after; the machine facts). The result files of th
 `docs/performance-results/`. The seed has a fixed random seed and fixed ids, the load script uses `Math.random`, so two runs
 have the same data but not the same request sequence.
 
-## 6. Results
+## 6. Additional: local machine, results
 
 Four complete runs, each 300 s measured after 60 s warm-up, 20 virtual users, **0 errors in all four**. "Before" is the code
 without the two `updated_at` indexes, "after" is the final code (section 7). Times are milliseconds, `p50 / p95`.
@@ -171,6 +211,9 @@ a busier machine, see section 7. The reconciliation p95 in the earlier four colu
 (n=4 at 5000, n=5 at 50000), not a percentile.
 
 ## 7. Verdict, bottlenecks, the index and count changes
+
+> The verdicts below are judged on the **local** runs (the only numbers available when this was written). They are to be re-checked
+> against the CI table of section 3a once `load.yml` has been run; the bottleneck analysis (plans, indexes, the count cap) does not depend on the machine.
 
 Two PR8 changes came out of the runs: two indexes (H25) and a capped list count (H29). The "5000 final" and "50000 after"
 columns of section 6 have the indexes; the "capped count" columns have both. The criteria below are judged on the latest
