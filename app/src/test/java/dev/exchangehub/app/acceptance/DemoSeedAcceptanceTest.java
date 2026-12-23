@@ -167,6 +167,17 @@ class DemoSeedAcceptanceTest extends AcceptanceTest {
     }
 
     @Test
+    void sSeed11_aDownHealthIsHttp503SoComposeWaitsForTheSeed() {
+        // CI on PR8: the app container was "healthy" while demoSeed was DOWN — the custom http-mapping (DEGRADED: 200)
+        // replaced Spring's defaults, so DOWN and OUT_OF_SERVICE answered 200 and the healthcheck never waited
+        var mapper = system.app().getBean(org.springframework.boot.health.actuate.endpoint.HttpCodeStatusMapper.class);
+        assertThat(mapper.getStatusCode(org.springframework.boot.health.contributor.Status.DOWN)).isEqualTo(503);
+        assertThat(mapper.getStatusCode(org.springframework.boot.health.contributor.Status.OUT_OF_SERVICE)).isEqualTo(503);
+        assertThat(mapper.getStatusCode(new org.springframework.boot.health.contributor.Status("DEGRADED"))).isEqualTo(200);
+        assertThat(mapper.getStatusCode(org.springframework.boot.health.contributor.Status.UP)).isEqualTo(200);
+    }
+
+    @Test
     void sSeed9_bigListsAreNotCountedExactlyButAlwaysHaveANextPageWhileThereIsOne() {
         // H29, PR8: the list count stops at max(1000, offset + size + 1); totalExact tells whether the number is the real one
         startSeeded(2500);
