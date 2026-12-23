@@ -65,6 +65,7 @@ services:
       APP_DB_USER: exchange_hub
       APP_DB_PASSWORD: DEMO-ONLY-app-db
       EMULATOR_BASE_URL: http://emulator:8081
+      DEMO_SEED_TASKS: ${DEMO_SEED_TASKS:-5000}   # load.yml sets it; the default is the demo profile's own
     ports: ["8080:8080"]
     depends_on:
       app-db: { condition: service_healthy }
@@ -73,8 +74,8 @@ services:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
       interval: 3s
       timeout: 3s
-      retries: 60
-      start_period: 10s
+      retries: 120   # the demo seed runs before the component demoSeed turns UP (29-43 s for 5000 tasks on the dev machine, docs/performance.md); start_period 120 s + 120 x 3 s fits the CI wait-timeout
+      start_period: 120s
 
   # PR7: the web UI (nginx serves the built SPA and proxies /api to the app). Open http://localhost:3000
   web:

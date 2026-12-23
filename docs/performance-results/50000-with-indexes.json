@@ -1,0 +1,328 @@
+{
+  "config": {
+    "app": "http://localhost:18280",
+    "emulator": "http://localhost:18281",
+    "adminToken": "DEMO-ONLY-emulator-admin-token",
+    "duration": 300,
+    "warmup": 60,
+    "initiators": 12,
+    "operators": 5,
+    "supervisors": 3,
+    "thinkMs": 3000,
+    "pollMs": 4000,
+    "out": "C:/Users/alexandr.krivobokov/Desktop/exchange-hub/.worktrees/load/build/load-50000.json",
+    "label": "50000 tasks, indexes"
+  },
+  "label": "50000 tasks, indexes",
+  "startedAt": "2026-12-23T09:07:09.230Z",
+  "measuredSeconds": 300,
+  "machine": {
+    "cpus": 8,
+    "cpuModel": "Intel(R) Xeon(R) Gold 6336Y CPU @ 2.40GHz",
+    "totalMemBytes": 34359115776,
+    "node": "v24.18.0",
+    "platform": "Windows_NT 10.0.26100"
+  },
+  "virtualUsers": {
+    "initiators": 12,
+    "operators": 5,
+    "supervisors": 3
+  },
+  "overall": {
+    "count": 3854,
+    "errors": 0,
+    "errorRate": 0,
+    "p50": 36.7,
+    "p95": 103.6,
+    "p99": 186.9,
+    "max": 9842.6,
+    "throughput": 12.8
+  },
+  "endpoints": [
+    {
+      "endpoint": "GET /api/audit",
+      "count": 65,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 49.8,
+      "p95": 439.2,
+      "p99": 990.4,
+      "max": 990.4,
+      "throughput": 0.2,
+      "statuses": {
+        "200": 65
+      }
+    },
+    {
+      "endpoint": "GET /api/audit?taskId",
+      "count": 31,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 21.1,
+      "p95": 66.5,
+      "p99": 106,
+      "max": 106,
+      "throughput": 0.1,
+      "statuses": {
+        "200": 31
+      }
+    },
+    {
+      "endpoint": "GET /api/operator/quarantine",
+      "count": 80,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 21.6,
+      "p95": 60.3,
+      "p99": 76.1,
+      "max": 76.1,
+      "throughput": 0.3,
+      "statuses": {
+        "200": 80
+      }
+    },
+    {
+      "endpoint": "GET /api/operator/queue",
+      "count": 494,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 51,
+      "p95": 97.8,
+      "p99": 156.9,
+      "max": 188.1,
+      "throughput": 1.6,
+      "statuses": {
+        "200": 494
+      }
+    },
+    {
+      "endpoint": "GET /api/operator/tasks/{id} (card)",
+      "count": 149,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 27.7,
+      "p95": 90.7,
+      "p99": 151.5,
+      "max": 170,
+      "throughput": 0.5,
+      "statuses": {
+        "200": 149
+      }
+    },
+    {
+      "endpoint": "GET /api/reconciliation/runs/latest",
+      "count": 31,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 30.9,
+      "p95": 80,
+      "p99": 80.9,
+      "max": 80.9,
+      "throughput": 0.1,
+      "statuses": {
+        "200": 31
+      }
+    },
+    {
+      "endpoint": "GET /api/reports/completion",
+      "count": 48,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 75,
+      "p95": 133.5,
+      "p99": 194.1,
+      "max": 194.1,
+      "throughput": 0.2,
+      "statuses": {
+        "200": 48
+      }
+    },
+    {
+      "endpoint": "GET /api/tasks (own, filter)",
+      "count": 145,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 33.6,
+      "p95": 99.4,
+      "p99": 188.1,
+      "max": 216.8,
+      "throughput": 0.5,
+      "statuses": {
+        "200": 145
+      }
+    },
+    {
+      "endpoint": "GET /api/tasks (own, page)",
+      "count": 362,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 42.4,
+      "p95": 102.4,
+      "p99": 164.5,
+      "max": 240.5,
+      "throughput": 1.2,
+      "statuses": {
+        "200": 362
+      }
+    },
+    {
+      "endpoint": "GET /api/tasks (registry, filter/page)",
+      "count": 243,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 38.8,
+      "p95": 96.5,
+      "p99": 162.9,
+      "max": 226.1,
+      "throughput": 0.8,
+      "statuses": {
+        "200": 243
+      }
+    },
+    {
+      "endpoint": "GET /api/tasks/{id}",
+      "count": 288,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 20.7,
+      "p95": 66.7,
+      "p99": 118,
+      "max": 178,
+      "throughput": 1,
+      "statuses": {
+        "200": 288
+      }
+    },
+    {
+      "endpoint": "GET /api/tasks/{id} (own new)",
+      "count": 109,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 21.2,
+      "p95": 63,
+      "p99": 132.6,
+      "max": 195.7,
+      "throughput": 0.4,
+      "statuses": {
+        "200": 109
+      }
+    },
+    {
+      "endpoint": "poll: integration status",
+      "count": 375,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 19.8,
+      "p95": 61.1,
+      "p99": 100.7,
+      "max": 137.3,
+      "throughput": 1.3,
+      "statuses": {
+        "200": 375
+      }
+    },
+    {
+      "endpoint": "poll: my tasks",
+      "count": 900,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 39.6,
+      "p95": 113.6,
+      "p99": 208.7,
+      "max": 358,
+      "throughput": 3,
+      "statuses": {
+        "200": 900
+      }
+    },
+    {
+      "endpoint": "poll: registry",
+      "count": 224,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 43.6,
+      "p95": 103,
+      "p99": 134,
+      "max": 140.4,
+      "throughput": 0.7,
+      "statuses": {
+        "200": 224
+      }
+    },
+    {
+      "endpoint": "POST /api/reconciliation/runs",
+      "count": 8,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 6990.6,
+      "p95": 9842.6,
+      "p99": 9842.6,
+      "max": 9842.6,
+      "throughput": 0,
+      "statuses": {
+        "201": 8
+      }
+    },
+    {
+      "endpoint": "POST /api/tasks (create)",
+      "count": 188,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 33.3,
+      "p95": 102.6,
+      "p99": 140.9,
+      "max": 355.3,
+      "throughput": 0.6,
+      "statuses": {
+        "201": 188
+      }
+    },
+    {
+      "endpoint": "POST /api/tasks (replay)",
+      "count": 25,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 19.7,
+      "p95": 49.9,
+      "p99": 51.4,
+      "max": 51.4,
+      "throughput": 0.1,
+      "statuses": {
+        "200": 25
+      }
+    },
+    {
+      "endpoint": "POST /api/tasks/similar",
+      "count": 89,
+      "errors": 0,
+      "errorRate": 0,
+      "p50": 17.7,
+      "p95": 63.2,
+      "p99": 152,
+      "max": 152,
+      "throughput": 0.3,
+      "statuses": {
+        "200": 89
+      }
+    }
+  ],
+  "emulator": {
+    "before": {
+      "operations": 47050,
+      "executions": 47050,
+      "operationsExecutedMoreThanOnce": 0,
+      "submissions": 47050,
+      "duplicateSubmissions": 0,
+      "duplicatesSuppressed": 0
+    },
+    "after": {
+      "operations": 47769,
+      "executions": 47769,
+      "operationsExecutedMoreThanOnce": 0,
+      "submissions": 47769,
+      "duplicateSubmissions": 0,
+      "duplicatesSuppressed": 0
+    },
+    "operationsExecutedMoreThanOnce": 0
+  }
+}

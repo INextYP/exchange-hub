@@ -68,6 +68,12 @@ class EmulatorAdmin {
         return okBody(call("GET", "/operations/" + operationKey + "/executions", null));
     }
 
+    /** PR8: bulk-creates operations (POST /seed, at most 10000 per call); a big batch needs more time than the default read timeout. */
+    int seed(java.util.List<Map<String, Object>> operations) {
+        JsonNode n = ok(call("POST", "/seed", Map.of("operations", operations), java.time.Duration.ofMinutes(5)));
+        return n == null ? 0 : n.path("created").asInt();
+    }
+
     void injectGarbage() {
         ok(call("POST", "/inject/garbage", null));
     }
@@ -93,7 +99,11 @@ class EmulatorAdmin {
     }
 
     private Answer call(String method, String path, Object body) {
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + "/api/v1/admin" + path)).timeout(props.readTimeout())
+        return call(method, path, body, props.readTimeout());
+    }
+
+    private Answer call(String method, String path, Object body, java.time.Duration timeout) {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + "/api/v1/admin" + path)).timeout(timeout)
                 .header("Accept", "application/json").header("X-Admin-Token", props.adminToken());
         if (body == null) {
             b.method(method, HttpRequest.BodyPublishers.noBody());

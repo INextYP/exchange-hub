@@ -1,0 +1,137 @@
+### A1 count exact, initiator
+                                                     QUERY PLAN                                                     
+--------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=2850.39..2850.40 rows=1 width=8) (actual rows=1 loops=1)
+   Buffers: shared hit=1845
+   ->  Nested Loop  (cost=0.15..2775.61 rows=29910 width=0) (actual rows=29933 loops=1)
+         Buffers: shared hit=1845
+         ->  Index Only Scan using users_pkey on users u  (cost=0.15..8.17 rows=1 width=16) (actual rows=1 loops=1)
+               Index Cond: (id = '06a84f2a-c397-3ffd-97ae-8ea96ca54c30'::uuid)
+               Heap Fetches: 1
+               Buffers: shared hit=2
+         ->  Seq Scan on tasks t  (cost=0.00..2468.35 rows=29910 width=16) (actual rows=29933 loops=1)
+               Filter: (initiator_id = '06a84f2a-c397-3ffd-97ae-8ea96ca54c30'::uuid)
+               Rows Removed by Filter: 20067
+               Buffers: shared hit=1843
+ Planning:
+   Buffers: shared hit=153
+ Planning Time: 30.465 ms
+ Execution Time: 26.105 ms
+(16 rows)
+
+### A1c count capped, initiator
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=105.55..105.56 rows=1 width=8) (actual rows=1 loops=1)
+   Buffers: shared hit=63
+   ->  Limit  (cost=0.00..93.05 rows=1000 width=4) (actual rows=1000 loops=1)
+         Buffers: shared hit=63
+         ->  Nested Loop  (cost=0.00..2783.07 rows=29910 width=4) (actual rows=1000 loops=1)
+               Buffers: shared hit=63
+               ->  Seq Scan on users u  (cost=0.00..15.62 rows=1 width=16) (actual rows=1 loops=1)
+                     Filter: (id = '06a84f2a-c397-3ffd-97ae-8ea96ca54c30'::uuid)
+                     Buffers: shared hit=1
+               ->  Seq Scan on tasks t  (cost=0.00..2468.35 rows=29910 width=16) (actual rows=1000 loops=1)
+                     Filter: (initiator_id = '06a84f2a-c397-3ffd-97ae-8ea96ca54c30'::uuid)
+                     Rows Removed by Filter: 641
+                     Buffers: shared hit=62
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.520 ms
+ Execution Time: 0.750 ms
+(17 rows)
+
+### B1 page, initiator, updatedAt desc
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
+ Limit  (cost=3578.97..3579.02 rows=20 width=539) (actual rows=20 loops=1)
+   Buffers: shared hit=1844
+   ->  Sort  (cost=3578.97..3653.74 rows=29910 width=539) (actual rows=20 loops=1)
+         Sort Key: t.updated_at DESC, t.id
+         Sort Method: top-N heapsort  Memory: 39kB
+         Buffers: shared hit=1844
+         ->  Nested Loop  (cost=0.00..2783.07 rows=29910 width=539) (actual rows=29933 loops=1)
+               Buffers: shared hit=1844
+               ->  Seq Scan on users u  (cost=0.00..15.62 rows=1 width=48) (actual rows=1 loops=1)
+                     Filter: (id = '06a84f2a-c397-3ffd-97ae-8ea96ca54c30'::uuid)
+                     Rows Removed by Filter: 3
+                     Buffers: shared hit=1
+               ->  Seq Scan on tasks t  (cost=0.00..2468.35 rows=29910 width=507) (actual rows=29933 loops=1)
+                     Filter: (initiator_id = '06a84f2a-c397-3ffd-97ae-8ea96ca54c30'::uuid)
+                     Rows Removed by Filter: 20067
+                     Buffers: shared hit=1843
+ Planning:
+   Buffers: shared hit=108
+ Planning Time: 0.797 ms
+ Execution Time: 49.269 ms
+(20 rows)
+
+### A2 count exact, registry
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=2621.03..2621.04 rows=1 width=8) (actual rows=1 loops=1)
+   Buffers: shared hit=1844
+   ->  Hash Join  (cost=20.12..2495.96 rows=50028 width=0) (actual rows=50000 loops=1)
+         Hash Cond: (t.initiator_id = u.id)
+         Buffers: shared hit=1844
+         ->  Seq Scan on tasks t  (cost=0.00..2343.28 rows=50028 width=16) (actual rows=50000 loops=1)
+               Buffers: shared hit=1843
+         ->  Hash  (cost=14.50..14.50 rows=450 width=16) (actual rows=4 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 9kB
+               Buffers: shared hit=1
+               ->  Seq Scan on users u  (cost=0.00..14.50 rows=450 width=16) (actual rows=4 loops=1)
+                     Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=7
+ Planning Time: 0.854 ms
+ Execution Time: 29.587 ms
+(16 rows)
+
+### A2c count capped, registry
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=82.11..82.12 rows=1 width=8) (actual rows=1 loops=1)
+   Buffers: shared hit=40
+   ->  Limit  (cost=20.12..69.61 rows=1000 width=4) (actual rows=1000 loops=1)
+         Buffers: shared hit=40
+         ->  Hash Join  (cost=20.12..2495.96 rows=50028 width=4) (actual rows=1000 loops=1)
+               Hash Cond: (t.initiator_id = u.id)
+               Buffers: shared hit=40
+               ->  Seq Scan on tasks t  (cost=0.00..2343.28 rows=50028 width=16) (actual rows=1000 loops=1)
+                     Buffers: shared hit=39
+               ->  Hash  (cost=14.50..14.50 rows=450 width=16) (actual rows=4 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     Buffers: shared hit=1
+                     ->  Seq Scan on users u  (cost=0.00..14.50 rows=450 width=16) (actual rows=4 loops=1)
+                           Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.505 ms
+ Execution Time: 0.637 ms
+(18 rows)
+
+### B2 page, registry, updatedAt desc
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
+ Limit  (cost=3827.19..3827.24 rows=20 width=539) (actual rows=20 loops=1)
+   Buffers: shared hit=1844
+   ->  Sort  (cost=3827.19..3952.26 rows=50028 width=539) (actual rows=20 loops=1)
+         Sort Key: t.updated_at DESC, t.id
+         Sort Method: top-N heapsort  Memory: 38kB
+         Buffers: shared hit=1844
+         ->  Hash Join  (cost=20.12..2495.96 rows=50028 width=539) (actual rows=50000 loops=1)
+               Hash Cond: (t.initiator_id = u.id)
+               Buffers: shared hit=1844
+               ->  Seq Scan on tasks t  (cost=0.00..2343.28 rows=50028 width=507) (actual rows=50000 loops=1)
+                     Buffers: shared hit=1843
+               ->  Hash  (cost=14.50..14.50 rows=450 width=48) (actual rows=4 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     Buffers: shared hit=1
+                     ->  Seq Scan on users u  (cost=0.00..14.50 rows=450 width=48) (actual rows=4 loops=1)
+                           Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.447 ms
+ Execution Time: 84.218 ms
+(20 rows)
+

@@ -40,7 +40,7 @@ class DemoControllerTest {
         when(ids.next()).thenReturn(UUID.randomUUID());
         when(tasks.createOnBehalf(any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(ApiException.notFound("User initiator1 does not exist"));
-        DemoController controller = new DemoController(new DemoProperties(true), emulator, tasks, mock(AuditLog.class), ids);
+        DemoController controller = new DemoController(new DemoProperties(true, 0, 1L), emulator, tasks, mock(AuditLog.class), ids);
         Authentication auth = new TestingAuthenticationToken(
                 new CurrentUser(UUID.randomUUID(), "operator1", "Оператор", Role.OPERATOR), "x");
 

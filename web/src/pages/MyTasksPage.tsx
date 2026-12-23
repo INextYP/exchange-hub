@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../api/endpoints";
+import { useAuth } from "../auth";
 import { StatusBadge } from "../components/StatusBadge";
 import { DemoMarker } from "../components/DemoMarker";
 import { Pagination } from "../components/Pagination";
@@ -9,6 +10,7 @@ import { OPERATION_LABELS, fmtDate } from "../lib/format";
 import { POLL_MS } from "../lib/polling";
 
 export function MyTasksPage() {
+  const { user } = useAuth();
   const [sp, setSp] = useSearchParams();
   const actionRequired = sp.get("actionRequired") === "true";
   const [page, setPage] = useState(0);
@@ -58,14 +60,20 @@ export function MyTasksPage() {
           {q.data && q.data.items.length === 0 && (
             <tr>
               <td colSpan={4} className="muted">
-                Заданий нет
+                {user?.systemNotice ? (
+                  <span className="error" role="alert" data-testid="system-notice">
+                    Список пуст не потому, что заданий нет: демонстрационные данные не загрузились. {user.systemNotice}
+                  </span>
+                ) : (
+                  "Заданий нет"
+                )}
               </td>
             </tr>
           )}
         </tbody>
       </table>
       {q.data && (
-        <Pagination page={q.data.page} totalPages={q.data.totalPages} totalElements={q.data.totalElements} onPage={setPage} />
+        <Pagination page={q.data.page} totalPages={q.data.totalPages} totalElements={q.data.totalElements} totalExact={q.data.totalExact} onPage={setPage} />
       )}
     </div>
   );

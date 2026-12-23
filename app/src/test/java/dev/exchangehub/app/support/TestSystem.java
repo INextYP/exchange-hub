@@ -51,6 +51,8 @@ public final class TestSystem {
     public final FixedRandom random = new FixedRandom(0.0);
     public final TestFaults.Dispatch dispatchFaults = new TestFaults.Dispatch();
     public final TestFaults.Inbound inboundFaults = new TestFaults.Inbound();
+    /** The reconciliation job waits here until a test runs it (see {@link ManualExecutor}). */
+    public final ManualExecutor reconciliationJobs = new ManualExecutor();
     public final int appPort;
     public final int emulatorPort;
     private final TestDatabases.Db appDb;
@@ -139,6 +141,7 @@ public final class TestSystem {
         props.put("exchange-hub.dispatch.scheduler-enabled", "false");
         props.put("exchange-hub.inbound.scheduler-enabled", "false");
         props.put("exchange-hub.identity.seed-demo-users", "true"); // off by default (H08); the harness asks for its users
+        props.put("exchange-hub.demo.seed-tasks", "0"); // the demo profile seeds 5000 tasks by default (PR8); only the seed test asks for some
         props.put("spring.profiles.active", "test");
         props.putAll(overrides); // a later duplicate would be joined, not replaced: override the key itself
         app = new SpringApplicationBuilder(ExchangeHubApplication.class)
@@ -147,6 +150,7 @@ public final class TestSystem {
                     ctx.getBeanFactory().registerSingleton("testRandom", random);
                     ctx.getBeanFactory().registerSingleton("testDispatchFaults", dispatchFaults);
                     ctx.getBeanFactory().registerSingleton("testInboundFaults", inboundFaults);
+                    ctx.getBeanFactory().registerSingleton("reconciliationExecutor", reconciliationJobs);
                 })
                 .run(props.entrySet().stream().map(e -> "--" + e.getKey() + "=" + e.getValue()).toArray(String[]::new));
     }
@@ -216,6 +220,7 @@ public final class TestSystem {
     // ---- per-test reset ---------------------------------------------------------------------------------
 
     public void reset() {
+        reconciliationJobs.runAll(); // a job a test left queued still holds the run guard of the database: let it finish and release it
         clock.set(START);
         random.set(0.0);
         dispatchFaults.reset();
@@ -314,6 +319,20 @@ public final class TestSystem {
     /** First column of every row as text, for assertions on histories (attempt outcomes, kinds). */
     public List<String> appStrings(String sql) {
         try (Connection c = DriverManager.getConnection(appDb.url(), appDb.user(), appDb.password());
+             Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            List<String> out = new ArrayList<>();
+            while (rs.next()) {
+                out.add(rs.getString(1));
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    /** First column of every row of the emulator database as text (e.g. the set of operation keys). */
+    public List<String> emulatorStrings(String sql) {
+        try (Connection c = DriverManager.getConnection(emulatorDb.url(), emulatorDb.user(), emulatorDb.password());
              Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             List<String> out = new ArrayList<>();
             while (rs.next()) {

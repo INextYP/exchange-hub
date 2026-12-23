@@ -24,7 +24,9 @@ class ReconciliationRepository {
         }
     }
 
-    record RunRow(UUID id, Instant startedAt, Instant finishedAt, String startedBy, int checked, int matched) { }
+    record RunRow(UUID id, Instant startedAt, Instant finishedAt, String status, String failure, String startedBy, int checked, int matched) { }
+
+    private static final String RUN = "select id, started_at, finished_at, status, failure, started_by, checked, matched from reconciliation_run";
 
     private static final String ITEM = """
             select id, run_id, task_id, type, our_state, external_state, external_execution_count, task_version,
@@ -40,9 +42,10 @@ class ReconciliationRepository {
         return i == null ? null : OffsetDateTime.ofInstant(i, ZoneOffset.UTC);
     }
 
-    void insertRun(UUID id, Instant startedAt, Instant finishedAt, String by, int checked, int matched) {
-        jdbc.sql("insert into reconciliation_run (id, started_at, finished_at, started_by, checked, matched) values (:id, :s, :f, :by, :c, :m)")
-                .param("id", id).param("s", ts(startedAt)).param("f", ts(finishedAt)).param("by", by).param("c", checked).param("m", matched).update();
+    void insertRun(UUID id, Instant startedAt, Instant finishedAt, String status, String failure, String by, int checked, int matched) {
+        jdbc.sql("insert into reconciliation_run (id, started_at, finished_at, status, failure, started_by, checked, matched) values (:id, :s, :f, :st, :fl, :by, :c, :m)")
+                .param("id", id).param("s", ts(startedAt)).param("f", ts(finishedAt)).param("st", status).param("fl", failure).param("by", by)
+                .param("c", checked).param("m", matched).update();
     }
 
     void insertItem(ItemRow i) {
@@ -55,9 +58,30 @@ class ReconciliationRepository {
                 .param("actions", String.join(",", i.suggestedActions())).update();
     }
 
+    /** Completes a run that is still going. @return false if it was already ended */
+    boolean completeRun(UUID id, Instant at, int checked, int matched) {
+        return jdbc.sql("update reconciliation_run set status = 'COMPLETED', finished_at = :f, checked = :c, matched = :m where id = :id and status = 'RUNNING'")
+                .param("f", ts(at)).param("c", checked).param("m", matched).param("id", id).update() == 1;
+    }
+
+    /** Ends a run that is still going as FAILED with the reason. @return false if it was already ended */
+    boolean failRun(UUID id, Instant at, String failure) {
+        return jdbc.sql("update reconciliation_run set status = 'FAILED', finished_at = :f, failure = :fl where id = :id and status = 'RUNNING'")
+                .param("f", ts(at)).param("fl", failure).param("id", id).update() == 1;
+    }
+
+    /** Runs still marked RUNNING: going right now, or left behind by a process that died. Oldest first. */
+    List<RunRow> unfinishedRuns() {
+        return jdbc.sql(RUN + " where status = 'RUNNING' order by seq").query(ReconciliationRepository::run).list();
+    }
+
+    /** The newest run of any status. */
     Optional<RunRow> latestRun() {
-        return jdbc.sql("select id, started_at, finished_at, started_by, checked, matched from reconciliation_run order by seq desc limit 1")
-                .query(ReconciliationRepository::run).optional();
+        return jdbc.sql(RUN + " order by seq desc limit 1").query(ReconciliationRepository::run).optional();
+    }
+
+    Optional<RunRow> lastCompletedRun() {
+        return jdbc.sql(RUN + " where status = 'COMPLETED' order by seq desc limit 1").query(ReconciliationRepository::run).optional();
     }
 
     List<ItemRow> items(UUID runId) {
@@ -98,7 +122,7 @@ class ReconciliationRepository {
     private static RunRow run(ResultSet rs, int n) throws SQLException {
         OffsetDateTime f = rs.getObject("finished_at", OffsetDateTime.class);
         return new RunRow(rs.getObject("id", UUID.class), rs.getObject("started_at", OffsetDateTime.class).toInstant(),
-                f == null ? null : f.toInstant(), rs.getString("started_by"), rs.getInt("checked"), rs.getInt("matched"));
+                f == null ? null : f.toInstant(), rs.getString("status"), rs.getString("failure"), rs.getString("started_by"), rs.getInt("checked"), rs.getInt("matched"));
     }
 
     private static ItemRow item(ResultSet rs, int n) throws SQLException {

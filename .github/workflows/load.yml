@@ -1,0 +1,109 @@
+name: load
+
+# H30.1: the reproducible load measurement of docs/performance.md. Started by hand (Actions -> load -> Run workflow),
+# never on a pull request and never a required check. The result is an artifact, `load-results`.
+on:
+  workflow_dispatch:
+    inputs:
+      seed_tasks:
+        description: "Demo seed: tasks in each database (the assignment reference is 5000)"
+        default: "5000"
+        required: true
+      users:
+        description: "Virtual users (split 60% initiators, 25% operators, 15% supervisors; 20 = 12/5/3)"
+        default: "20"
+        required: true
+      duration:
+        description: "Measured seconds"
+        default: "300"
+        required: true
+      warmup:
+        description: "Warm-up seconds (not measured)"
+        default: "60"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    # pinned like the compose job: the runner image is part of the reproducible conditions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      DEMO_SEED_TASKS: ${{ inputs.seed_tasks }}
+      LOAD_USERS: ${{ inputs.users }}
+      LOAD_DURATION: ${{ inputs.duration }}
+      LOAD_WARMUP: ${{ inputs.warmup }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate the inputs
+        run: |
+          set -euo pipefail
+          for v in DEMO_SEED_TASKS LOAD_USERS LOAD_DURATION LOAD_WARMUP; do
+            case "${!v}" in ''|*[!0-9]*) echo "$v must be a number, got '${!v}'" >&2; exit 1 ;; esac
+          done
+          [ "$LOAD_USERS" -ge 3 ] || { echo "users must be at least 3 (one per role)" >&2; exit 1; }
+          mkdir -p load-results
+      - name: Runner characteristics
+        run: |
+          {
+            echo "# Runner"
+            echo "runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+            echo "runner name: ${RUNNER_NAME:-unknown}, os: ${RUNNER_OS:-unknown}, arch: ${RUNNER_ARCH:-unknown}"
+            echo "nproc: $(nproc)"
+            echo "cpu model: $(lscpu | awk -F: '/^Model name/ { sub(/^[ \t]+/, "", $2); print $2 }')"
+            echo "uname: $(uname -a)"
+            echo "node: $(node --version)"
+            echo
+            echo "## free -h"
+            free -h
+            echo
+            echo "## docker version"
+            docker version --format 'client {{.Client.Version}}, server {{.Server.Version}}'
+            echo
+            echo "## inputs"
+            echo "seed tasks: $DEMO_SEED_TASKS, users: $LOAD_USERS, duration: $LOAD_DURATION s, warm-up: $LOAD_WARMUP s"
+            echo "commit: $GITHUB_SHA"
+          } | tee load-results/runner.txt
+      # the web container is not needed for the load (the API is measured directly), so only the two services are built
+      - name: Start the compose stack with the demo seed
+        run: docker compose up --build --detach --wait --wait-timeout 900 app emulator
+      - name: Check the stack
+        run: |
+          set -euo pipefail
+          curl -fsS http://localhost:8080/actuator/health
+          curl -fsS http://localhost:8081/actuator/health
+          # a failed seed makes the health DEGRADED (HTTP 200), and the measurement would run on an empty or partial database
+          # while the artifact says "$DEMO_SEED_TASKS tasks" (review #5032701200)
+          seed=$(curl -fsS http://localhost:8080/actuator/health | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{console.log(JSON.parse(d).components?.demoSeed?.status??"missing")}catch{console.log("unreadable")}})')
+          echo "demoSeed status: $seed"
+          if [ "$seed" != "UP" ]; then
+            echo "::error::the demo seed is not UP (status: $seed): the load run would not measure $DEMO_SEED_TASKS tasks. See the container logs."
+            exit 1
+          fi
+      - name: Load run
+        run: |
+          set -euo pipefail
+          users=$LOAD_USERS
+          # the split of the reference profile (12 initiators / 5 operators / 3 supervisors for 20 users)
+          operators=$(( users * 25 / 100 )); [ "$operators" -ge 1 ] || operators=1
+          supervisors=$(( users * 15 / 100 )); [ "$supervisors" -ge 1 ] || supervisors=1
+          initiators=$(( users - operators - supervisors ))
+          node scripts/load/load.mjs --app http://localhost:8080 --emulator http://localhost:8081 \
+            --duration "$LOAD_DURATION" --warmup "$LOAD_WARMUP" \
+            --initiators "$initiators" --operators "$operators" --supervisors "$supervisors" \
+            --label "CI ubuntu-24.04, $DEMO_SEED_TASKS tasks" --out load-results/load-result.json | tee load-results/load-result.md
+      - name: Dump the container logs on failure
+        if: failure()
+        run: docker compose logs --no-color | tail -300
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-results
+          path: load-results/
+          if-no-files-found: warn

@@ -70,7 +70,9 @@ class OperatorActionsAcceptanceTest extends AcceptanceTest {
         assertThat(d.at("/task/state").asString()).isEqualTo("ACCEPTED");
         assertThat(d.at("/task/version").asLong()).as("no action got through").isEqualTo(version);
         assertThat(list(Api.as("operator1").get("/api/operator/quarantine").at("/items"))).hasSize(1);
-        assertThat(Api.as("operator1").get("/api/reconciliation/runs/latest").status()).as("no reconciliation was started").isEqualTo(404);
+        Api.Res latestRun = Api.as("operator1").get("/api/reconciliation/runs/latest");
+        assertThat(latestRun.status()).isEqualTo(200);
+        assertThat(latestRun.at("/lastCompleted").isNull() && latestRun.at("/currentAttempt").isNull()).as("no reconciliation was started: %s", latestRun).isTrue();
         assertThat(auditBy("initiator1")).noneMatch(e -> e.path("toState").asString("").equals("CLOSED_MANUALLY"));
         // logins are audited too (S-SEC-6); apart from them the supervisor left no trace: none of the actions got through
         assertThat(auditBy("supervisor1")).allSatisfy(e -> assertThat(e.get("action").asString()).isEqualTo("LOGIN"));
@@ -198,7 +200,7 @@ class OperatorActionsAcceptanceTest extends AcceptanceTest {
         assertThat(ack.status()).as("%s", ack).isEqualTo(200);
 
         assertThat(emulator.forget(forgotten).status()).isEqualTo(204);
-        JsonNode row = list(op.post("/api/reconciliation/runs", null).at("/items")).stream()
+        JsonNode row = list(runReconciliation().at("/items")).stream()
                 .filter(i -> i.get("taskId").asString().equals(forgotten.toString())).findFirst().orElseThrow();
         Api.Res item = op.post("/api/reconciliation/items/" + row.get("id").asString() + "/actions",
                 Map.of("action", "RETRY_SEND", "expectedVersion", row.get("taskVersion").asLong(), "comment", "Аудит: повторная отправка по сверке"));

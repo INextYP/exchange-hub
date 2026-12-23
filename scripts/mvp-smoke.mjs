@@ -161,9 +161,13 @@ async function main() {
   ok(audit.json.items.some((e) => e.actor === 'operator1' && e.reason === 'Smoke: закрыто вручную'), 'audit: operator1 closed C with the reason', audit.json.items);
 
   section('reconciliation and the independent sensor');
+  // H30/H31: the start answers 202 with a RUNNING run; the result is the last completed run of GET latest (or currentAttempt FAILED)
   const rec = await operator.post('/api/reconciliation/runs', {});
-  ok(rec.status === 201, 'operator runs a reconciliation', rec.text);
-  ok((await supervisor.get('/api/reconciliation/runs/latest')).status === 200, 'supervisor reads the latest reconciliation', '');
+  ok(rec.status === 202 && rec.json?.status === 'RUNNING', 'operator runs a reconciliation (202, RUNNING)', rec.text);
+  const recDone = await waitFor('the reconciliation run is completed', () => supervisor.get('/api/reconciliation/runs/latest'),
+    (r) => r.json?.lastCompleted?.id === rec.json?.id || (r.json?.currentAttempt?.id === rec.json?.id && r.json.currentAttempt.status === 'FAILED'), 60_000);
+  ok(recDone.status === 200 && recDone.json?.lastCompleted?.id === rec.json?.id && recDone.json.lastCompleted.status === 'COMPLETED',
+    'supervisor reads the completed reconciliation', recDone.text);
 
   section('demo scenario button: the task is marked and audited under the operator (H21, H22)');
   const cat = await operator.get('/api/demo/scenarios');

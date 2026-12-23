@@ -324,6 +324,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Starts a reconciliation in the background (H30)
+         * @description Answers at once with the new run in status `RUNNING`; the comparison (scope per spec §8, batches of 500, at most 10000 tasks) runs in a
+         *     background job. The client polls `GET /api/reconciliation/runs/latest` until `lastCompleted` is the started run (the items are there) or `currentAttempt` is that run with status `FAILED`
+         *     (`failure` says why, for example the external system is unavailable; nothing was compared). Only one run exists at a time, across
+         *     all application instances: while one is `RUNNING` a start answers 409 `RECONCILIATION_RUNNING` and creates nothing.
+         *
+         */
         post: operations["startReconciliation"];
         delete?: never;
         options?: never;
@@ -338,6 +346,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * The last completed reconciliation and the newer attempt, if any (H31)
+         * @description Always 200. `lastCompleted` is the last run with status `COMPLETED` together with its items: open discrepancies never disappear
+         *     because a later run is going or failed. `currentAttempt` describes a run started after it that has not completed (`RUNNING` or
+         *     `FAILED` with the reason); it is null when the newest run is the completed one. Both are null before the first run.
+         *
+         */
         get: operations["getLatestReconciliation"];
         put?: never;
         post?: never;
@@ -563,7 +578,7 @@ export interface components {
             instance?: string;
             /** @description Machine-readable code. 400: MALFORMED_REQUEST. 401: UNAUTHENTICATED, BAD_CREDENTIALS, INVALID_SIGNATURE.
              *     403: FORBIDDEN (role), CSRF_TOKEN_INVALID (missing or stale CSRF token; the client fetches /api/auth/csrf and retries). 404: NOT_FOUND, DEMO_DISABLED. 405: METHOD_NOT_ALLOWED. 406: NOT_ACCEPTABLE. 415: UNSUPPORTED_MEDIA_TYPE. 409: STALE_VERSION, INVALID_TRANSITION, ATTEMPT_IN_FLIGHT,
-             *     RECONCILIATION_STALE, ALREADY_RESOLVED, REPROCESS_NOT_ALLOWED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
+             *     RECONCILIATION_STALE, RECONCILIATION_RUNNING (a run is in progress; extra fields `runId`, `startedAt`, `startedBy`), DEMO_SEED_RUNNING, ALREADY_RESOLVED, REPROCESS_NOT_ALLOWED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
              *     KEEP_CLOSED_NOT_ALLOWED. 503: EXTERNAL_UNAVAILABLE, INBOUND_STORE_FAILED.
              *      */
             code?: string;
@@ -578,6 +593,8 @@ export interface components {
             username: string;
             displayName: string;
             role: components["schemas"]["Role"];
+            /** @description Set when the demo data could not be loaded at start-up: why, and how to recover. Shown to every role, so that an empty list is explained (H29, H30). Null otherwise. */
+            systemNotice?: string | null;
         };
         /** @enum {string} */
         OperationType: "ISSUE_CERTIFICATE" | "UPDATE_ADDRESS" | "CLOSE_CONTRACT";
@@ -659,8 +676,14 @@ export interface components {
             items: components["schemas"]["TaskView"][];
             page: number;
             size: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Number of matching tasks, counted only up to max(1000, offset + size + 1) (no exact count over big registries, PR8). Exact when `totalExact` is true, otherwise a lower bound: there are at least this many.
+             */
             totalElements: number;
+            /** @description false when the count stopped at the cap: `totalElements` is a lower bound and `totalPages` always contains at least one page after the current one */
+            totalExact: boolean;
+            /** @description ceil(totalElements / size) */
             totalPages: number;
         };
         Attempt: {
@@ -740,6 +763,8 @@ export interface components {
                 /** @enum {string|null} */
                 lastReason?: "signature" | "window" | "missing" | null;
             };
+            /** @description Demo profile only: why the demo seed failed and how to recover; null when it did not fail. Shown in the integration banner so that an empty registry is explained (H29). */
+            demoSeedFailure?: string | null;
         };
         AuditPage: {
             items: components["schemas"]["AuditEntry"][];
@@ -849,9 +874,13 @@ export interface components {
             /** Format: date-time */
             resolvedAt?: string | null;
         };
+        /** @description A COMPLETED run (the result of GET latest and the answer of the start, where it is RUNNING and has no items). */
         ReconciliationRun: {
             /** Format: uuid */
             id: string;
+            status: components["schemas"]["ReconciliationRunStatus"];
+            /** @description Why the run failed (status FAILED only). */
+            failure?: string | null;
             /** Format: date-time */
             startedAt: string;
             /** Format: date-time */
@@ -860,6 +889,36 @@ export interface components {
             checked: number;
             matched?: number;
             items: components["schemas"]["ReconciliationItem"][];
+        };
+        /** @description Problem of the 409 on start. The run fields are optional: in the short window between taking the guard and storing the run they are not known yet. */
+        ReconciliationRunningProblem: components["schemas"]["Problem"] & {
+            /** Format: uuid */
+            runId?: string;
+            /** Format: date-time */
+            startedAt?: string;
+            startedBy?: string;
+        };
+        /**
+         * @description RUNNING: `finishedAt` is null. COMPLETED: compared, the items are the findings. FAILED: nothing was compared, `failure` says why (the external system was unavailable, or `процесс перезапущен` when the process died during the run).
+         * @enum {string}
+         */
+        ReconciliationRunStatus: "RUNNING" | "COMPLETED" | "FAILED";
+        /** @description A run newer than the last completed one that did not complete. */
+        ReconciliationAttempt: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "RUNNING" | "FAILED";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            startedBy: string;
+            failure?: string | null;
+        };
+        ReconciliationState: {
+            lastCompleted: components["schemas"]["ReconciliationRun"] | null;
+            currentAttempt: components["schemas"]["ReconciliationAttempt"] | null;
         };
         CompletionReport: {
             /**
@@ -1525,8 +1584,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Reconciliation completed synchronously (scope per spec §8, batches of 500, at most 10000 tasks). */
-            201: {
+            /** @description The run is started (status RUNNING, no items yet). */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1534,14 +1593,15 @@ export interface operations {
                     "application/json": components["schemas"]["ReconciliationRun"];
                 };
             };
+            401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            /** @description External system unavailable — nothing compared. */
-            503: {
+            /** @description `RECONCILIATION_RUNNING` (a run is going; `runId`, `startedAt` and `startedBy` describe it when it is known) or `DEMO_SEED_RUNNING` (the demo data is still being loaded; a comparison now would report false discrepancies, try again when `/actuator/health` is UP). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ReconciliationRunningProblem"];
                 };
             };
         };
@@ -1555,18 +1615,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Latest run with its items. */
+            /** @description State of the reconciliation screen. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReconciliationRun"];
+                    "application/json": components["schemas"]["ReconciliationState"];
                 };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
         };
     };
     actOnReconciliationItem: {
