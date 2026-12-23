@@ -26,6 +26,10 @@ class UserStatusAcceptanceTest extends AcceptanceTest {
         assertThat(view.at("/userStatus/label").asString()).isEqualTo("Принято внешней системой");
         assertThat(view.at("/userStatus/tone").asString()).isEqualTo("info");
         assertThat(view.at("/userStatus/actionRequired").asBoolean()).isFalse();
+        // H21: next to the badge the initiator reads that receipt is not completion
+        assertThat(view.at("/userStatus/label").asString()).isNotEqualTo("Выполнено");
+        assertThat(view.at("/userStatus/hint").asString())
+                .isEqualTo("Внешняя система получила задание, ждём результат. «Выполнено» появится, когда придёт результат.");
 
         Api.Res report = Api.as("supervisor1").get(REPORT);
         assertThat(report.status()).as("%s", report).isEqualTo(200);
@@ -44,6 +48,7 @@ class UserStatusAcceptanceTest extends AcceptanceTest {
         assertThat(view.at("/userStatus/code").asString()).isEqualTo("COMPLETED");
         assertThat(view.at("/userStatus/label").asString()).isEqualTo("Выполнено");
         assertThat(view.at("/userStatus/tone").asString()).isEqualTo("success");
+        assertThat(view.at("/userStatus/hint").isNull()).isTrue();
         assertThat(view.at("/completedAt").isNull()).isFalse();
 
         Api.Res report = Api.as("supervisor1").get(REPORT);
