@@ -107,14 +107,16 @@ Run: [51348475424](https://github.com/INextYP/exchange-hub/actions/runs/51348475
 | reconciliation: time to complete (server startedAt to finishedAt) | 3 | 0 | 91 | 123 | 123 | 123 | 0 |
 | **All requests** | 3932 | 0 | 2.1 | 3.8 | 6.1 | 123 | 13.1 |
 
+The "All requests" row is the script's summary: it also contains the 3 samples of the pseudo-endpoint «reconciliation: time to complete» (so 3929 HTTP requests plus 3 reconciliation times), and its max of 123 ms is a reconciliation time, not a request; the per-endpoint rows above are unaffected.
+
 Emulator: 4986 operations, 4986 executions, `operationsExecutedMoreThanOnce = 0`; `inFlightAtEnd` 0.
 
 | Criterion | CI run |
 |---|---|
-| C1 errors 0 % | **pass**: 0 of 3932 |
+| C1 errors 0 % | **pass**: 0 of 3929 HTTP requests |
 | C2 reads p95 < 300 ms, p99 < 1000 ms | **pass**: the worst read p95 is 4.2 ms (registry with filters), the worst read p99 5.8 ms |
 | C3 create p95 < 500 ms, similar p95 < 300 ms | **pass**: 4.7 ms and 3.2 ms |
-| C4 report p95 < 2000 ms, reconciliation start p95 < 300 ms | **pass**: report 8.3 ms; start (202) 3.3 ms — only 3 starts in the run (the other attempts met a running one), so it is the maximum of 3, not a percentile. Time to complete (informational): 91-123 ms over 3 runs |
+| C4 report p95 < 2000 ms, reconciliation start p95 < 300 ms | **pass**: report 8.3 ms; start (202) 3.3 ms — only 3 starts in the measured window (6 in the whole run with the warm-up, all completed, none refused as running), so it is the maximum of 3, not a percentile. Time to complete (informational): 91-123 ms over 3 runs |
 | C5 `operationsExecutedMoreThanOnce = 0` | **pass**: 0 after 4986 operations |
 | C6 app up for the whole run | **pass**: the workflow finished normally |
 
