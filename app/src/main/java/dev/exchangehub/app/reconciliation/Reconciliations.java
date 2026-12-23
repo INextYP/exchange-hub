@@ -257,11 +257,14 @@ class Reconciliations {
             LOG.error("Could not release the reconciliation guard, ending its session: {}", e.toString());
         } finally {
             try {
-                if (released) {
-                    c.close();
-                } else {
-                    c.abort(Runnable::run); // the pooled connection must not keep the session lock
+                if (!released) {
+                    c.abort(Runnable::run); // the physical session ends, and with it the session lock
                 }
+            } catch (SQLException ignored) {
+                // nothing else to do
+            }
+            try {
+                c.close(); // always: the pool takes the slot back and drops an aborted connection (review #5032701169)
             } catch (SQLException ignored) {
                 // nothing else to do
             }
