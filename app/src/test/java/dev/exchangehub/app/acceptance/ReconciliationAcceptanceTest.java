@@ -12,12 +12,6 @@ import tools.jackson.databind.JsonNode;
 /** D07: reconciliation compares both systems and acts through the state machine. S-D07-4..6. */
 class ReconciliationAcceptanceTest extends AcceptanceTest {
 
-    private JsonNode runReconciliation() {
-        Api.Res r = Api.as("operator1").post("/api/reconciliation/runs", null);
-        assertThat(r.status()).as("%s", r).isEqualTo(201);
-        return r.json();
-    }
-
     private static JsonNode item(JsonNode run, UUID taskId) {
         return list(run.get("items")).stream()
                 .filter(i -> i.get("taskId").asString().equals(taskId.toString()))
@@ -92,6 +86,7 @@ class ReconciliationAcceptanceTest extends AcceptanceTest {
         Api supervisor = Api.as("supervisor1");
         assertThat(supervisor.get("/api/reconciliation/runs/latest").status()).isEqualTo(200);
         assertThat(supervisor.post("/api/reconciliation/runs", null).status()).isEqualTo(403);
+        assertThat(system.reconciliationJobs.queued()).as("a forbidden start queues nothing").isZero();
     }
 
     private Api.Res actWith(JsonNode item, String action, String comment) {
@@ -175,5 +170,117 @@ class ReconciliationAcceptanceTest extends AcceptanceTest {
             assertThat(e.get("action").asString()).isEqualTo("RECONCILIATION_ACTION");
             assertThat(e.at("/details/note").asString("")).contains("task card");
         });
+    }
+
+    // ---- H30: the start is asynchronous --------------------------------------------------------------------------
+
+    private static boolean absent(JsonNode n) {
+        return n.isNull() || n.isMissingNode();
+    }
+
+    private Api.Res start() {
+        return Api.as("operator1").post("/api/reconciliation/runs", null);
+    }
+
+    @Test
+    void sD07_11_startAnswers202RunningAndLatestShowsTheRunningRunUntilTheJobIsDone() {
+        UUID id = createTask("CONTRACT-001");
+        pump();
+
+        Api.Res r = start();
+        assertThat(r.status()).as("%s", r).isEqualTo(202);
+        assertThat(r.at("/status").asString()).isEqualTo("RUNNING");
+        assertThat(r.at("/startedBy").asString()).isEqualTo("operator1");
+        assertThat(absent(r.at("/finishedAt"))).as("not finished: %s", r).isTrue();
+        assertThat(list(r.at("/items"))).isEmpty();
+
+        Api.Res running = Api.as("supervisor1").get("/api/reconciliation/runs/latest");
+        assertThat(running.status()).isEqualTo(200);
+        assertThat(running.at("/id").asString()).isEqualTo(r.at("/id").asString());
+        assertThat(running.at("/status").asString()).isEqualTo("RUNNING");
+
+        assertThat(system.reconciliationJobs.runAll()).isEqualTo(1);
+
+        Api.Res done = Api.as("operator1").get("/api/reconciliation/runs/latest");
+        assertThat(done.at("/status").asString()).isEqualTo("FINISHED");
+        assertThat(absent(done.at("/finishedAt"))).isFalse();
+        assertThat(done.at("/checked").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(absent(done.at("/failure"))).isTrue();
+        assertThat(list(done.at("/items"))).noneMatch(i -> i.get("taskId").asString().equals(id.toString()));
+    }
+
+    @Test
+    void sD07_12_aSecondStartWhileOneIsRunningIs409AndCreatesNothing() {
+        Api.Res first = start();
+        assertThat(first.status()).isEqualTo(202);
+
+        Api.Res second = Api.as("operator2").post("/api/reconciliation/runs", null);
+        assertThat(second.status()).as("%s", second).isEqualTo(409);
+        assertThat(second.at("/code").asString()).isEqualTo("RECONCILIATION_RUNNING");
+        assertThat(second.at("/runId").asString()).as("the running one: %s", second).isEqualTo(first.at("/id").asString());
+        assertThat(second.at("/startedBy").asString()).isEqualTo("operator1");
+        assertThat(system.appCount("select count(*) from reconciliation_run")).as("nothing new was created").isEqualTo(1);
+        assertThat(system.reconciliationJobs.queued()).as("and nothing new was queued").isEqualTo(1);
+
+        system.reconciliationJobs.runAll();
+        assertThat(system.appCount("select count(*) from audit_log where action = 'RECONCILIATION_RUN'")).isEqualTo(1);
+
+        Api.Res third = Api.as("operator2").post("/api/reconciliation/runs", null);
+        assertThat(third.status()).as("the next one may start once the first is done: %s", third).isEqualTo(202);
+        assertThat(third.at("/id").asString()).isNotEqualTo(first.at("/id").asString());
+    }
+
+    @Test
+    void sD07_13_anUnavailableExternalSystemEndsTheRunAsFailedWithTheReasonAndComparesNothing() {
+        createTask("CONTRACT-001");
+        pump();
+        setFaults("unavailable", true);
+
+        Api.Res r = start();
+        assertThat(r.status()).as("the start does not talk to the external system: %s", r).isEqualTo(202);
+        system.reconciliationJobs.runAll();
+
+        Api.Res latest = Api.as("operator1").get("/api/reconciliation/runs/latest");
+        assertThat(latest.at("/id").asString()).isEqualTo(r.at("/id").asString());
+        assertThat(latest.at("/status").asString()).as("%s", latest).isEqualTo("FAILED");
+        assertThat(latest.at("/failure").asString()).isNotBlank();
+        assertThat(absent(latest.at("/finishedAt"))).isFalse();
+        assertThat(list(latest.at("/items"))).isEmpty();
+        assertThat(system.appCount("select count(*) from reconciliation_item")).isZero();
+        assertThat(system.appCount("select count(*) from audit_log where action = 'RECONCILIATION_RUN'")).isZero();
+        assertThat(system.appCount("select count(*) from audit_log where action = 'RECONCILIATION_FAILED'")).isEqualTo(1);
+
+        setFaults();
+        assertThat(runReconciliation().at("/status").asString()).as("a failed run does not block the next one").isEqualTo("FINISHED");
+    }
+
+    @Test
+    void sD07_14_aRunLeftUnfinishedByACrashIsFinishedAsInterruptedWhenTheApplicationStarts() {
+        system.appExecute("""
+                insert into reconciliation_run (id, started_at, started_by) values ('00000000-0000-0000-0000-000000000042', '2026-12-21T09:00:00Z', 'operator1')""");
+        assertThat(Api.as("operator1").get("/api/reconciliation/runs/latest").at("/status").asString()).isEqualTo("RUNNING");
+
+        system.restartApp();
+
+        Api.Res latest = Api.as("operator1").get("/api/reconciliation/runs/latest");
+        assertThat(latest.at("/status").asString()).as("%s", latest).isEqualTo("FAILED");
+        assertThat(latest.at("/failure").asString()).containsIgnoringCase("interrupted");
+        assertThat(runReconciliation().at("/status").asString()).isEqualTo("FINISHED");
+    }
+
+    @Test
+    void sD07_15_noRunStartsWhileTheDemoSeedIsLoading() {
+        var gate = system.app().getBean(dev.exchangehub.app.common.WorkGate.class);
+        gate.close();
+        try {
+            Api.Res r = start();
+            assertThat(r.status()).as("%s", r).isEqualTo(409);
+            assertThat(r.at("/code").asString()).isEqualTo("DEMO_SEED_RUNNING");
+            assertThat(system.appCount("select count(*) from reconciliation_run")).isZero();
+            assertThat(system.reconciliationJobs.queued()).isZero();
+        } finally {
+            gate.release();
+        }
+        assertThat(runReconciliation().at("/status").asString()).isEqualTo("FINISHED");
     }
 }

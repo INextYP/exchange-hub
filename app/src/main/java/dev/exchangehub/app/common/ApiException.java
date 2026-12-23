@@ -1,6 +1,8 @@
 package dev.exchangehub.app.common;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 
 /** A business or request error that becomes a Problem Details response with a machine-readable {@code code}. */
@@ -11,6 +13,7 @@ public class ApiException extends RuntimeException {
     private final HttpStatus status;
     private final String code;
     private final List<FieldError> errors;
+    private final Map<String, Object> extensions = new LinkedHashMap<>();
 
     public ApiException(HttpStatus status, String code, String detail) {
         this(status, code, detail, List.of());
@@ -37,6 +40,16 @@ public class ApiException extends RuntimeException {
 
     public static ApiException malformed(String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", detail);
+    }
+
+    /** An extra member of the Problem body (RFC 9457 allows them), e.g. the id of the run that blocks a new one. */
+    public ApiException with(String name, Object value) {
+        extensions.put(name, value);
+        return this;
+    }
+
+    public Map<String, Object> extensions() {
+        return Map.copyOf(extensions);
     }
 
     public HttpStatus status() {

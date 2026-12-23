@@ -1,6 +1,7 @@
 package dev.exchangehub.app.demo;
 
-import dev.exchangehub.app.dispatch.DispatchGate;
+import dev.exchangehub.app.common.StartupFailure;
+import dev.exchangehub.app.common.WorkGate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -27,7 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Demo fixture loader (spec §11, PR8): in the {@code demo} profile, when the tasks table is empty, seeds
  * {@code exchange-hub.demo.seed-tasks} tasks into both databases: the executed operations into the emulator (admin API, keys
  * are deterministic so a repeat is harmless), then the app's own tables in one transaction, then the operations the emulator still
- * has to execute (their callbacks need the tasks to exist). The dispatcher gate ({@link DispatchGate}) is closed while this runs, so
+ * has to execute (their callbacks need the tasks to exist). The dispatcher gate ({@link WorkGate}) is closed while this runs, so
  * the dispatcher touches no seeded task before the emulator has all its operations (H29).
  *
  * <p>This is a fixture loader, not a business flow: it writes rows with plain batched SQL in the app's tables (tasks,
@@ -52,12 +53,15 @@ class DemoDataSeeder implements ApplicationRunner {
     private final TransactionTemplate tx;
     private final String hmacSecret;
     private final DemoSeedHealthIndicator health;
-    private final DispatchGate gate;
+    private final WorkGate gate;
+    private final StartupFailure startupFailure;
 
     DemoDataSeeder(DemoProperties props, JdbcTemplate jdbc, EmulatorAdmin emulator, Clock clock, PlatformTransactionManager tm,
-                   DemoSeedHealthIndicator health, DispatchGate gate, @Value("${exchange-hub.inbound.hmac-secret:}") String hmacSecret) {
+                   DemoSeedHealthIndicator health, WorkGate gate, StartupFailure startupFailure,
+                   @Value("${exchange-hub.inbound.hmac-secret:}") String hmacSecret) {
         this.health = health;
         this.gate = gate;
+        this.startupFailure = startupFailure;
         if (props.seedTasks() > 0) {
             gate.close(); // from bean creation, i.e. before the scheduler starts; opened in run() whatever happens
         }
@@ -76,19 +80,19 @@ class DemoDataSeeder implements ApplicationRunner {
             if (seed()) {
                 health.done(); // a failed seed has already reported its reason in failed(...)
             }
-        } catch (RuntimeException e) {
-            LOG.error("Demo seed failed unexpectedly: {}", e.toString());
+        } catch (Throwable e) { // an Error (OutOfMemoryError, a linkage error) too: the health must not stay DOWN for ever
+            LOG.error("Demo seed failed unexpectedly", e);
             failed("unexpected error: " + e, false);
         } finally {
             gate.release(); // done, skipped or failed: the dispatcher may go on
         }
     }
 
-    /** Reports a failed seed where a reviewer looks: the health component and the integration banner (dispatch gate), not only the log. */
+    /** Reports a failed seed where a reviewer looks: the health component and the integration banner (startup failure), not only the log. */
     private boolean failed(String reason, boolean partial) {
         String recovery = partial ? "Reset both databases and start again, or send the missing in-flight operations to the emulator POST /api/v1/admin/seed."
                 : "Fix the cause and restart the application (an untouched database is seeded again), or drop the databases and start again.";
-        gate.fail(reason + " " + recovery);
+        startupFailure.report(reason + " " + recovery);
         health.failed(reason, recovery);
         return false;
     }

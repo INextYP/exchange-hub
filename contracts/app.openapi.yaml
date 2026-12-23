@@ -445,15 +445,22 @@ paths:
       tags: [reconciliation]
       operationId: startReconciliation
       x-roles: [OPERATOR]
+      summary: Starts a reconciliation in the background (H30)
+      description: |
+        Answers at once with the new run in status `RUNNING`; the comparison (scope per spec §8, batches of 500, at most 10000 tasks) runs in a
+        background job. The client polls `GET /api/reconciliation/runs/latest` until the status is `FINISHED` (the items are there) or `FAILED`
+        (`failure` says why, for example the external system is unavailable; nothing was compared). Only one run exists at a time, across
+        all application instances: while one is `RUNNING` a start answers 409 `RECONCILIATION_RUNNING` and creates nothing.
       responses:
-        '201':
-          description: Reconciliation completed synchronously (scope per spec §8, batches of 500, at most 10000 tasks).
+        '202':
+          description: "The run is started (status RUNNING, no items yet)."
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReconciliationRun' }
+        '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '503':
-          description: External system unavailable — nothing compared.
+        '409':
+          description: "`RECONCILIATION_RUNNING` (the body carries `runId`, `startedAt` and `startedBy` of the running one) or `DEMO_SEED_RUNNING` (the demo data is still being loaded; a comparison now would report false discrepancies, try again when `/actuator/health` is UP)."
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -464,7 +471,7 @@ paths:
       x-roles: [OPERATOR, SUPERVISOR]
       responses:
         '200':
-          description: Latest run with its items.
+          description: "The latest run, also while it is RUNNING (then without items). A FAILED run has none."
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReconciliationRun' }
@@ -763,7 +770,7 @@ components:
           description: |
             Machine-readable code. 400: MALFORMED_REQUEST. 401: UNAUTHENTICATED, BAD_CREDENTIALS, INVALID_SIGNATURE.
             403: FORBIDDEN (role), CSRF_TOKEN_INVALID (missing or stale CSRF token; the client fetches /api/auth/csrf and retries). 404: NOT_FOUND, DEMO_DISABLED. 405: METHOD_NOT_ALLOWED. 406: NOT_ACCEPTABLE. 415: UNSUPPORTED_MEDIA_TYPE. 409: STALE_VERSION, INVALID_TRANSITION, ATTEMPT_IN_FLIGHT,
-            RECONCILIATION_STALE, ALREADY_RESOLVED, REPROCESS_NOT_ALLOWED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
+            RECONCILIATION_STALE, RECONCILIATION_RUNNING (a run is in progress; extra fields `runId`, `startedAt`, `startedBy`), DEMO_SEED_RUNNING, ALREADY_RESOLVED, REPROCESS_NOT_ALLOWED. 413: PAYLOAD_TOO_LARGE. 422: VALIDATION_FAILED, IDEMPOTENCY_KEY_REUSED,
             KEEP_CLOSED_NOT_ALLOWED. 503: EXTERNAL_UNAVAILABLE, INBOUND_STORE_FAILED.
         errors:
           type: array
@@ -782,6 +789,7 @@ components:
         username: { type: string }
         displayName: { type: string }
         role: { $ref: '#/components/schemas/Role' }
+        systemNotice: { type: [string, 'null'], description: "Set when the demo data could not be loaded at start-up: why, and how to recover. Shown to every role, so that an empty list is explained (H29, H30). Null otherwise." }
     OperationType:
       type: string
       enum: [ISSUE_CERTIFICATE, UPDATE_ADDRESS, CLOSE_CONTRACT]
@@ -1062,9 +1070,14 @@ components:
         resolvedAt: { type: [string, 'null'], format: date-time }
     ReconciliationRun:
       type: object
-      required: [id, startedAt, startedBy, checked, items]
+      required: [id, status, startedAt, startedBy, checked, items]
       properties:
         id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [RUNNING, FINISHED, FAILED]
+          description: "RUNNING: `finishedAt` is null. FINISHED: compared, `items` are the findings. FAILED: nothing was compared (see `failure`); an earlier run's items stay actionable by their ids."
+        failure: { type: [string, 'null'], description: "Why the run failed (status FAILED only), e.g. the external system was unavailable or the application restarted while the run was going." }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
         startedBy: { type: string }

@@ -55,6 +55,29 @@ class ReconciliationRepository {
                 .param("actions", String.join(",", i.suggestedActions())).update();
     }
 
+    /** Ends a run that is still going. @return false if it was already finished */
+    boolean finishRun(UUID id, Instant at, int checked, int matched) {
+        return jdbc.sql("update reconciliation_run set finished_at = :f, checked = :c, matched = :m where id = :id and finished_at is null")
+                .param("f", ts(at)).param("c", checked).param("m", matched).param("id", id).update() == 1;
+    }
+
+    /** Runs without an end: going right now, or left behind by a process that died. Oldest first. */
+    List<RunRow> unfinishedRuns() {
+        return jdbc.sql("select id, started_at, finished_at, started_by, checked, matched from reconciliation_run where finished_at is null order by seq")
+                .query(ReconciliationRepository::run).list();
+    }
+
+    /**
+     * Why a finished run failed: the audit entry written in the same transaction as its end (a FAILED status needs no column). The
+     * range on the indexed time keeps it cheap however long the audit is.
+     */
+    Optional<String> failureOf(RunRow run) {
+        return jdbc.sql("""
+                        select coalesce(reason, 'unknown reason') from audit_log
+                        where at >= :s and action = 'RECONCILIATION_FAILED' and details->>'runId' = :id limit 1""")
+                .param("s", ts(run.startedAt())).param("id", run.id().toString()).query(String.class).optional();
+    }
+
     Optional<RunRow> latestRun() {
         return jdbc.sql("select id, started_at, finished_at, started_by, checked, matched from reconciliation_run order by seq desc limit 1")
                 .query(ReconciliationRepository::run).optional();

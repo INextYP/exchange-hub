@@ -47,16 +47,54 @@ class ReconciliationModuleTest {
         return id;
     }
 
+    /** H30: the start returns a RUNNING run; the harness executor runs the job on demand; the result is the latest run. */
+    private ReconciliationViews.Run run() {
+        ReconciliationViews.Run started = service.start("operator1");
+        assertThat(started.status()).isEqualTo("RUNNING");
+        assertThat(system.reconciliationJobs.runAll()).isEqualTo(1);
+        ReconciliationViews.Run done = service.latest();
+        assertThat(done.id()).isEqualTo(started.id());
+        return done;
+    }
+
     @Test
-    void unavailableExternalSystemGives503AndStoresNothing() {
+    void unavailableExternalSystemEndsTheRunAsFailedAndStoresNoItems() {
         task();
         assertThat(emulator.setFaults(Map.of("unavailable", true)).status()).isEqualTo(200);
 
-        assertThatThrownBy(() -> service.run("operator1")).isInstanceOfSatisfying(ApiException.class, e -> {
-            assertThat(e.status().value()).isEqualTo(503);
-            assertThat(e.code()).isEqualTo("EXTERNAL_UNAVAILABLE");
-        });
-        assertThat(system.appCount("select count(*) from reconciliation_run")).isZero();
+        ReconciliationViews.Run run = run();
+
+        assertThat(run.status()).isEqualTo("FAILED"); // before H30 the synchronous call answered 503 and stored nothing at all
+        assertThat(run.failure()).isNotBlank();
+        assertThat(run.items()).isEmpty();
+        assertThat(system.appCount("select count(*) from reconciliation_item")).isZero();
+        assertThat(system.appCount("select count(*) from audit_log where action = 'RECONCILIATION_RUN'")).isZero();
+    }
+
+    /** The guard is in the database (another instance, another connection), not a flag in this JVM. */
+    @Test
+    void aRunHeldByAnotherSessionBlocksTheStartAndLeavesNothingBehind() throws Exception {
+        UUID other = UUID.randomUUID();
+        system.appExecute("insert into reconciliation_run (id, started_at, started_by) values ('" + other + "', '2026-12-21T09:00:00Z', 'operator2')");
+        var db = system.appDb();
+        try (java.sql.Connection c = java.sql.DriverManager.getConnection(db.url(), db.user(), db.password());
+             var st = c.createStatement()) {
+            st.execute("select pg_advisory_lock(" + Reconciliations.LOCK_KEY + ")"); // "the other instance" is alive: it holds the lock
+
+            assertThatThrownBy(() -> service.start("operator1")).isInstanceOfSatisfying(ApiException.class, e -> {
+                assertThat(e.status().value()).isEqualTo(409);
+                assertThat(e.code()).isEqualTo("RECONCILIATION_RUNNING");
+                assertThat(e.extensions()).containsEntry("runId", other);
+            });
+            assertThat(system.appCount("select count(*) from reconciliation_run")).isEqualTo(1);
+            assertThat(system.reconciliationJobs.queued()).isZero();
+        }
+        // its session is gone, so is its lock: the row it left is an interrupted run and the new start goes through
+        ReconciliationViews.Run started = service.start("operator1");
+        assertThat(started.status()).isEqualTo("RUNNING");
+        assertThat(system.appCount("select count(*) from reconciliation_run where finished_at is null")).isEqualTo(1);
+        system.reconciliationJobs.runAll();
+        assertThat(system.appCount("select count(*) from audit_log where action = 'RECONCILIATION_FAILED' and details->>'runId' = '" + other + "'")).isEqualTo(1);
     }
 
     @Test
@@ -67,7 +105,7 @@ class ReconciliationModuleTest {
     @Test
     void aRunWithoutDifferencesIsStoredAndAudited() {
         task(); // pending, unknown externally: nothing to compare
-        var run = service.run("operator1");
+        var run = run();
         assertThat(run.items()).isEmpty();
         assertThat(run.checked()).isEqualTo(1);
         assertThat(service.latest().id()).isEqualTo(run.id());
@@ -107,7 +145,7 @@ class ReconciliationModuleTest {
     @Test
     void aChangedTaskMakesTheRowStale() {
         UUID id = acceptedButUnknownExternally();
-        var run = service.run("operator1");
+        var run = run();
         var item = run.items().stream().filter(i -> i.taskId().equals(id)).findFirst().orElseThrow();
         assertThat(item.type()).isEqualTo("MISSING_EXTERNALLY");
         system.app().getBean(TaskStateMachine.class).fire(id, TaskTransition.CLOSED_BY_OPERATOR, TransitionRequest.by("operator1").reason("closed for the test"));
@@ -124,14 +162,14 @@ class ReconciliationModuleTest {
         UUID id = acceptedButUnknownExternally();
         // another type for the same task does not hide the finding
         acknowledged(id, "MULTIPLE_EXECUTIONS", "ACCEPTED", "COMPLETED", 2);
-        assertThat(findItem(service.run("operator1"), id, "MISSING_EXTERNALLY")).as("a different type is not suppressed").isNotNull();
+        assertThat(findItem(run(), id, "MISSING_EXTERNALLY")).as("a different type is not suppressed").isNotNull();
 
         // the same type with other evidence (a grown count, another external state) does not hide it either
         acknowledged(id, "MISSING_EXTERNALLY", "ACCEPTED", "COMPLETED", 3);
-        assertThat(findItem(service.run("operator1"), id, "MISSING_EXTERNALLY")).as("other evidence re-surfaces").isNotNull();
+        assertThat(findItem(run(), id, "MISSING_EXTERNALLY")).as("other evidence re-surfaces").isNotNull();
 
         // exactly the same evidence (our state, no external operation) stays acknowledged
         acknowledged(id, "MISSING_EXTERNALLY", "ACCEPTED", null, null);
-        assertThat(findItem(service.run("operator1"), id, "MISSING_EXTERNALLY")).as("same evidence is suppressed").isNull();
+        assertThat(findItem(run(), id, "MISSING_EXTERNALLY")).as("same evidence is suppressed").isNull();
     }
 }
