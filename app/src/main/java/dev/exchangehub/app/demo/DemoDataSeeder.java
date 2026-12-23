@@ -24,8 +24,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Demo fixture loader (spec §11, PR8): in the {@code demo} profile, when the tasks table is empty, seeds
- * {@code exchange-hub.demo.seed-tasks} tasks into both databases — the emulator first (through its admin API, keys are
- * deterministic so a repeat is harmless), then the app's own tables in one transaction.
+ * {@code exchange-hub.demo.seed-tasks} tasks into both databases: the executed operations into the emulator (admin API, keys
+ * are deterministic so a repeat is harmless), then the app's own tables in one transaction, then the operations the emulator still
+ * has to execute (their callbacks need the tasks to exist).
  *
  * <p>This is a fixture loader, not a business flow: it writes rows with plain batched SQL in the app's tables (tasks,
  * outbox, attempts, inbound and processed messages, audit) and deliberately bypasses the state machine, which would be
@@ -80,16 +81,26 @@ class DemoDataSeeder implements ApplicationRunner {
         try {
             SeedPlanner.Plan plan = SeedPlanner.plan(n, clock.instant(), initiators, hmacSecret);
             List<Map<String, Object>> ops = plan.emulatorOperations;
-            for (int from = 0; from < ops.size(); from += 10_000) {
-                emulator.seed(ops.subList(from, Math.min(ops.size(), from + 10_000)));
-            }
+            // Executed operations first, the app's rows next, and only then the operations the emulator still has to execute:
+            // it would complete those within a second and call the app back, and a callback for a task that is not written yet
+            // would end in the quarantine.
+            List<Map<String, Object>> executed = ops.stream().filter(o -> !"RECEIVED".equals(o.get("status"))).toList();
+            List<Map<String, Object>> inFlight = ops.stream().filter(o -> "RECEIVED".equals(o.get("status"))).toList();
+            seedEmulator(executed);
             long emulatorMs = (System.nanoTime() - started) / 1_000_000;
             long rows = tx.execute(s -> write(plan));
-            LOG.info("Demo seed: {} tasks, {} rows in the app database, {} operations in the emulator, {} ms (emulator part {} ms)", plan.tasks, rows,
+            seedEmulator(inFlight);
+            LOG.info("Demo seed: {} tasks, {} rows in the app database, {} operations in the emulator, {} ms (emulator part {} ms before the app rows)", plan.tasks, rows,
                     ops.size(), (System.nanoTime() - started) / 1_000_000, emulatorMs);
         } catch (RuntimeException e) {
-            // the app stays usable and the next start tries again (the tasks table is still empty)
-            LOG.error("Demo seed failed, nothing was written to the app database: {}", e.toString());
+            // the app stays usable; if it failed before the app rows were written, the next start tries again
+            LOG.error("Demo seed failed (the tasks table is {} after it): {}", jdbc.queryForObject("select count(*) from tasks", Long.class) == 0 ? "still empty" : "filled", e.toString());
+        }
+    }
+
+    private void seedEmulator(List<Map<String, Object>> ops) {
+        for (int from = 0; from < ops.size(); from += 10_000) {
+            emulator.seed(ops.subList(from, Math.min(ops.size(), from + 10_000)));
         }
     }
 
