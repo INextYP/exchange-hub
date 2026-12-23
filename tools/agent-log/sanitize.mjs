@@ -41,9 +41,16 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [] } 
     (m, h, sep, val) => (val.startsWith('<REDACTED') ? m : `${h}${sep}<REDACTED:cookie>`));
   add('session-cookie', /\b(JSESSIONID|SESSION|XSRF-TOKEN)=([A-Za-z0-9%._-]{16,})/g, (_m, n) => `${n}=<REDACTED:cookie>`);
   add('env-secret', /\b([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|HMAC_KEY)[A-Z0-9_]*)(\s*[=:]\s*)(["']?)([^\s"'&,;)}]{6,})/g,
-    (m, name, sep, q, val) => (/^(<REDACTED|\$\{|\$[A-Z_]|change-?me|example|xxx)/i.test(val) ? m : `${name}${sep}${q}<REDACTED:secret>`));
+    // a leading JSON escape (\n) appears when the encoded JSONL is re-scanned after the decoded value was redacted
+    (m, name, sep, q, val) => (/^(\\[nrt])*(<REDACTED|\$\{|\$[A-Z_]|change-?me|example|xxx)/i.test(val) ? m : `${name}${sep}${q}<REDACTED:secret>`));
   add('email', /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/g,
-    (m) => (ALLOWED_EMAIL_DOMAINS.some((d) => m.toLowerCase().endsWith('@' + d) || m.toLowerCase().endsWith('.' + d)) ? m : '<REDACTED:email>'));
+    (m) => {
+      // a Java annotation such as x@org.springframework.context.annotation.Profile is not an address: its last part is a
+      // mixed-case class name, never a top-level domain
+      const tld = m.slice(m.lastIndexOf('.') + 1);
+      if (/[A-Z]/.test(tld) && /[a-z]/.test(tld)) return m;
+      return ALLOWED_EMAIL_DOMAINS.some((d) => m.toLowerCase().endsWith('@' + d) || m.toLowerCase().endsWith('.' + d)) ? m : '<REDACTED:email>';
+    });
 
   if (identity.home) {
     const rest = identity.home.replace(/^[A-Za-z]:[\\/]/, '').split(/[\\/]/).filter(Boolean);

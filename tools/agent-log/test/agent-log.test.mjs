@@ -204,3 +204,12 @@ test('buildSessions marks resumed sessions as restart and sessions without repli
   const st = buildStats(ss, { t0: '2026-12-21T10:00:00Z', submittedAt: '2026-12-21T12:00:00Z' });
   assert.equal(st.calendar_duration_seconds, 7200);
 });
+
+test('residual scan: Java annotations are not e-mails, an escaped newline before a redaction is not a secret, real ones still are', async () => {
+  const { createSanitizer } = await import('../sanitize.mjs');
+  const s = createSanitizer({ identity: { home: 'C:\\Users\\jane.doe', username: 'jane.doe', hostname: 'WORKSTATION42' } });
+  assert.deepEqual(s.findResiduals('package-info: x@org.springframework.modulith.ApplicationModule'), {});
+  assert.deepEqual(s.findResiduals('"APP_DB_PASSWORD: \\n<REDACTED:secret>"'), {});
+  assert.equal(s.findResiduals('mail jane@corp.example.ru').email, 1);
+  assert.equal(s.findResiduals('APP_DB_PASSWORD=realvalue123')['env-secret'], 1);
+});
