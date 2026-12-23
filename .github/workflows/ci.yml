@@ -51,7 +51,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint:contracts
       - run: pnpm test:tools
-      # H33: no local paths in tracked files (the machine names are added only when run locally and for the archive)
+      # H33: no local paths or hashed machine and user names in tracked files (H34: private words are checked locally only)
       - name: No local paths in tracked files
         run: node tools/ci/no-local-paths.mjs --no-identity
       # PR7: the web UI — generated client must match the contract, then types, unit tests and the build

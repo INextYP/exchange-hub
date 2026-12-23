@@ -26,3 +26,5 @@ playwright-report/
 test-results/
 perf/results/tmp/
 .playwright/
+# H34: private words for the archive sanitizer and checks — local only, never committed
+/private-words.local.txt
