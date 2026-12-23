@@ -20,7 +20,7 @@ vi.mock("../api/endpoints", () => ({
 import { api } from "../api/endpoints";
 import { ApiError } from "../api/client";
 import { makeQueryClient } from "../queryClient";
-import { OperatorCardPage } from "./OperatorCardPage";
+import { InboundRow, OperatorCardPage } from "./OperatorCardPage";
 
 const TASK_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -91,5 +91,22 @@ describe("operator card: optimistic lock uses the version seen when the dialog o
     await user.type(screen.getByLabelText("Причина"), "внешняя система молчит");
     await user.click(screen.getAllByRole("button", { name: "Закрыть вручную" }).at(-1)!);
     expect(await screen.findByRole("alert")).toHaveTextContent("Задание уже изменилось: обновите карточку и повторите действие");
+  });
+});
+
+describe("inbound messages: why not applied", () => {
+  const base = { id: "m1", receivedAt: "2026-01-01T00:00:00Z", rawBody: "{}", sequence: 3 };
+  it("labels a skipped message «Почему не применено»", () => {
+    render(<InboundRow m={{ ...base, decision: "IGNORED_DUPLICATE", decisionNote: "дубль" } as never} />);
+    expect(screen.getByTestId("decision-note")).toHaveTextContent("Почему не применено: дубль");
+  });
+  it("does not say «не применено» for an applied message, a note is just a note", () => {
+    render(<InboundRow m={{ ...base, decision: "APPLIED", decisionNote: "ok" } as never} />);
+    expect(screen.getByTestId("decision-note")).toHaveTextContent("Примечание: ok");
+    expect(screen.queryByText(/Почему не применено/)).toBeNull();
+  });
+  it("shows no note line for an applied message without a note", () => {
+    render(<InboundRow m={{ ...base, decision: "APPLIED" } as never} />);
+    expect(screen.queryByTestId("decision-note")).toBeNull();
   });
 });

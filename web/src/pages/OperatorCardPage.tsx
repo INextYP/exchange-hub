@@ -24,7 +24,7 @@ const BUTTONS: Record<Dlg, string> = {
   ACKNOWLEDGE_REJECTION: "Отказ разобран",
 };
 
-function InboundRow({ m }: { m: InboundMessage }) {
+export function InboundRow({ m }: { m: InboundMessage }) {
   const notApplied = m.decision !== "APPLIED";
   return (
     <div className={`inbound ${notApplied ? "inbound-skipped" : ""}`} data-testid="inbound-message">
@@ -35,9 +35,14 @@ function InboundRow({ m }: { m: InboundMessage }) {
         <span>{m.kind ?? ""} {m.outcome ?? ""}</span>
         <span className={`chip ${notApplied ? "chip-warn" : "chip-ok"}`}>{DECISION_LABELS[m.decision] ?? m.decision}</span>
       </div>
-      {(m.decisionNote || notApplied) && (
+      {notApplied && (
         <p className="decision-note" data-testid="decision-note">
           <strong>Почему не применено:</strong> {m.decisionNote ?? DECISION_LABELS[m.decision]}
+        </p>
+      )}
+      {!notApplied && m.decisionNote && (
+        <p className="decision-note" data-testid="decision-note">
+          <strong>Примечание:</strong> {m.decisionNote}
         </p>
       )}
       <pre className="raw">{m.rawBody}</pre>
