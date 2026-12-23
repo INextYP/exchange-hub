@@ -8,28 +8,40 @@ import { ActionDialog } from "../components/ActionDialog";
 import { DISCREPANCY_LABELS, RECON_ACTION_LABELS, STATE_LABELS, fmtDate } from "../lib/format";
 import { actionErrorText } from "../lib/errors";
 
+/** How often the page asks for the running reconciliation. */
+const RECON_POLL_MS = 1000;
+
 export function ReconciliationPage() {
   const { user } = useAuth();
   const canAct = user?.role === "OPERATOR";
   const qc = useQueryClient();
   const [dlg, setDlg] = useState<{ item: ReconciliationItem; action: ReconciliationAction } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ["reconciliation", "latest"], queryFn: api.latestReconciliation });
+  // H30: the run is a background job; while it is RUNNING the page asks again until it is FINISHED or FAILED
+  const q = useQuery({
+    queryKey: ["reconciliation", "latest"],
+    queryFn: api.latestReconciliation,
+    refetchInterval: (query) => (query.state.data?.status === "RUNNING" ? RECON_POLL_MS : false),
+  });
   const start = useMutation({
     mutationFn: api.startReconciliation,
     onSuccess: () => {
       setError(null);
       void qc.invalidateQueries({ queryKey: ["reconciliation"] });
     },
-    onError: (e) => setError(actionErrorText(e)),
+    onError: (e) => {
+      setError(actionErrorText(e));
+      void qc.invalidateQueries({ queryKey: ["reconciliation"] }); // "already running": show that run
+    },
   });
   const run = q.data;
+  const running = run?.status === "RUNNING";
   return (
     <div>
       <h1>Сверка</h1>
       {canAct ? (
-        <button type="button" className="primary" onClick={() => start.mutate()} disabled={start.isPending}>
-          {start.isPending ? "Сверяем…" : "Запустить сверку"}
+        <button type="button" className="primary" onClick={() => start.mutate()} disabled={start.isPending || running}>
+          {start.isPending || running ? "Идёт сверка…" : "Запустить сверку"}
         </button>
       ) : (
         <p className="muted">Режим просмотра: запускать сверку и разбирать расхождения может оператор.</p>
@@ -40,7 +52,17 @@ export function ReconciliationPage() {
         </p>
       )}
       {q.isSuccess && !run && <p className="muted">Сверок ещё не было</p>}
-      {run && (
+      {running && run && (
+        <p role="status" data-testid="recon-running">
+          Идёт сверка… Запущена {fmtDate(run.startedAt)} ({run.startedBy}). Страница обновится сама, когда она закончится; новую сверку до этого запустить нельзя.
+        </p>
+      )}
+      {run?.status === "FAILED" && (
+        <p className="error" role="alert" data-testid="recon-failed">
+          Сверка от {fmtDate(run.startedAt)} ({run.startedBy}) не удалась: {run.failure ?? "причина не записана"}. Ничего не сравнивалось; запустите сверку заново.
+        </p>
+      )}
+      {run && run.status === "FINISHED" && (
         <>
           <p>
             Запущена {fmtDate(run.startedAt)} ({run.startedBy}), завершена {fmtDate(run.finishedAt)}. Проверено: {run.checked}, совпало:{" "}

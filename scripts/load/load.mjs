@@ -46,13 +46,42 @@ function weighted(table) {
 let measureFrom = Infinity; // set when the warm-up ends
 let measureTo = Infinity;
 const samples = new Map(); // label -> { lat: number[], errors: number, statuses: {code: n} }
+// answers that are normal behaviour, not errors: a start while another operator's run is going is refused with 409 (H30)
+const EXPECTED = new Map([['POST /api/reconciliation/runs', new Set([409])]]);
 function record(label, ms, status, startedAt) {
   if (startedAt < measureFrom || startedAt >= measureTo) return;
   let s = samples.get(label);
   if (!s) samples.set(label, (s = { lat: [], errors: 0, statuses: {} }));
   s.lat.push(ms);
   s.statuses[status] = (s.statuses[status] ?? 0) + 1;
-  if (status === 0 || status >= 400) s.errors++;
+  if ((status === 0 || status >= 400) && !EXPECTED.get(label)?.has(status)) s.errors++;
+}
+
+// H30: a reconciliation is a background run. The start answers 202 at once (its latency is the endpoint "POST /api/reconciliation/runs");
+// the operator then waits for the run to finish, and that wait is measured separately as "reconciliation: time to finish".
+const RECON_FINISH_LABEL = 'reconciliation: time to finish (start to FINISHED)';
+const reconciliationRuns = { started: 0, finished: 0, failed: 0, refusedBecauseRunning: 0, timedOut: 0 };
+async function reconcile(s, measured = true) {
+  const t0 = performance.now();
+  const startedAt = Date.now();
+  const r = await s.post(measured ? 'POST /api/reconciliation/runs' : null, '/api/reconciliation/runs');
+  if (r.status === 409) { reconciliationRuns.refusedBecauseRunning++; return r; }
+  if (r.status !== 202) return r;
+  reconciliationRuns.started++;
+  const deadline = Date.now() + 10 * 60_000;
+  while (Date.now() < deadline) {
+    await sleep(1000);
+    const latest = await s.get(null, '/api/reconciliation/runs/latest'); // polling of the screen, not measured
+    const status = latest.json?.status;
+    if (latest.status === 200 && status && status !== 'RUNNING') {
+      if (status === 'FINISHED') reconciliationRuns.finished++; else reconciliationRuns.failed++;
+      if (measured) record(RECON_FINISH_LABEL, performance.now() - t0, status === 'FINISHED' ? 200 : 500, startedAt);
+      return r;
+    }
+  }
+  reconciliationRuns.timedOut++;
+  if (measured) record(RECON_FINISH_LABEL, performance.now() - t0, 0, startedAt);
+  return r;
 }
 
 // requests in flight: polls are fired by timers and nobody awaits them, so the end of the run waits for them (review PR8 #5030728488)
@@ -160,7 +189,7 @@ async function operator(s, stopAt) {
         return r;
       }],
       [15, () => s.get('GET /api/operator/quarantine', `/api/operator/quarantine?resolved=${Math.random() < 0.3}&size=20`)],
-      [1, () => s.post('POST /api/reconciliation/runs', '/api/reconciliation/runs')],
+      [1, () => reconcile(s)],
       [3, () => s.get('GET /api/reconciliation/runs/latest', '/api/reconciliation/runs/latest')],
     ];
     while (Date.now() < stopAt) {
@@ -221,7 +250,7 @@ async function main() {
   for (let i = 0; i < CFG.supervisors; i++) plan.push(['supervisor1', supervisor]);
   for (const [user, fn] of plan) sessions.push([await Session.login(user), fn]);
   // "latest reconciliation" answers 404 until a run exists; one unmeasured run before the start, like an operator's first action of the day
-  await sessions.find(([s]) => s.user === 'operator1')[0].post(null, '/api/reconciliation/runs');
+  await reconcile(sessions.find(([s]) => s.user === 'operator1')[0], false);
 
   const started = Date.now();
   measureFrom = started + CFG.warmup * 1000;
@@ -242,7 +271,7 @@ async function main() {
     config: CFG, label: CFG.label, startedAt: new Date(started).toISOString(), measuredSeconds: CFG.duration,
     machine: { cpus: cpus.length, cpuModel: cpus[0]?.model, totalMemBytes: os.totalmem(), node: process.version, platform: `${os.type()} ${os.release()}` },
     virtualUsers: { initiators: CFG.initiators, operators: CFG.operators, supervisors: CFG.supervisors },
-    inFlightAtEnd, overall, endpoints, emulator: { before, after, operationsExecutedMoreThanOnce: after.operationsExecutedMoreThanOnce },
+    inFlightAtEnd, reconciliationRuns, overall, endpoints, emulator: { before, after, operationsExecutedMoreThanOnce: after.operationsExecutedMoreThanOnce },
   };
   mkdirSync(dirname(CFG.out), { recursive: true });
   writeFileSync(CFG.out, JSON.stringify(result, null, 2) + '\n');
