@@ -93,7 +93,7 @@ test('session span ignores leading attachment records inherited from the parent 
 });
 
 test('sanitizer removes secrets and personal data but keeps UUIDs', () => {
-  const s = createSanitizer({ identity, literals: ['super-hmac-secret-value'] });
+  const s = createSanitizer({ identity, literals: ['super-hmac-secret-value'], words: [] });
   const sid = '99cfbc45-6752-4916-bd65-3faa83e635a8';
   const input = JSON.stringify({
     sessionId: sid,
@@ -207,9 +207,39 @@ test('buildSessions marks resumed sessions as restart and sessions without repli
 
 test('residual scan: Java annotations are not e-mails, an escaped newline before a redaction is not a secret, real ones still are', async () => {
   const { createSanitizer } = await import('../sanitize.mjs');
-  const s = createSanitizer({ identity: { home: 'C:\\Users\\jane.doe', username: 'jane.doe', hostname: 'WORKSTATION42' } });
+  const s = createSanitizer({ identity: { home: 'C:\\Users\\jane.doe', username: 'jane.doe', hostname: 'WORKSTATION42' }, words: [] });
   assert.deepEqual(s.findResiduals('package-info: x@org.springframework.modulith.ApplicationModule'), {});
   assert.deepEqual(s.findResiduals('"APP_DB_PASSWORD: \\n<REDACTED:secret>"'), {});
   assert.equal(s.findResiduals('mail jane@corp.example.ru').email, 1);
   assert.equal(s.findResiduals('APP_DB_PASSWORD=realvalue123')['env-secret'], 1);
+});
+
+test('H34: private words anywhere become <PRIVATE>, the settings deny list goes as a whole, 8.3 names go', async () => {
+  const { createSanitizer } = await import('../sanitize.mjs');
+  const s = createSanitizer({
+    identity: { home: 'C:\\Users\\john.doe', username: 'john.doe', hostname: 'WORKSTATION42' },
+    words: ['johndoe', 'ohndoe', 'secretproj', 'джондоу'],
+  });
+  assert.equal(s.sanitizeString('see ~/.SecretProj-keys and Desktop/secretproj, by Джондоу'), 'see ~/.<PRIVATE>-keys and Desktop/<PRIVATE>, by <PRIVATE>');
+  assert.equal(s.sanitizeString('tmpdir=C:\\Users\\j\r\n      ohndoe.smith'), 'tmpdir=<HOME>');
+  assert.equal(s.sanitizeString('C:\\Users\\JOHNDO~1.DOE\\AppData and git diff HEAD~1'), '<HOME>\\AppData and git diff HEAD~1');
+  assert.equal(s.sanitizeString('cd JOHNDO~1.DOE'), 'cd <SHORT-NAME>');
+  assert.equal(s.sanitizeString('C:\\Users\\joh\n      ndoe.smith\\AppData'), '<HOME>\\AppData'); // wrap at any position
+  assert.equal(s.sanitizeString('git log master~1 origin~2'), 'git log master~1 origin~2');
+  assert.equal(s.sanitizeString('C:\\Users\\jo\nhn.doe\\x'), '<HOME>\\x'); // a wrap without indentation
+  assert.equal(s.sanitizeString('cd ABCDE~12.TXT'), 'cd <SHORT-NAME>');
+  assert.equal(s.sanitizeString('Denied tool calls, as tool or tool(pattern):\n\n- Bash(x)\nend'), 'Denied tool calls, as tool or tool(pattern): <PRIVATE-DENY-RULES>\nend');
+  assert.equal(s.sanitizeString('a\nkey at <HOME>\\.ssh\\id_x\nb'), 'a\n<PRIVATE-DENY-RULES>\nb');
+  const long = 'Denied tool calls'.repeat(20000);
+  const t0 = Date.now(); s.sanitizeString(long); assert.ok(Date.now() - t0 < 1000, 'linear on long lines');
+  assert.deepEqual(s.findResiduals(JSON.stringify(s.sanitizeString('pattern C:/Users\nnext line'))), {}); // a bare drive-Users mention
+  const reminder = 'Denied tool calls, as tool or tool(pattern):\n- Read(//c/Users/x/.ssh/**)\n- Bash(ssh:*)\n\nWhile auto mode is active';
+  assert.equal(s.sanitizeString(reminder), 'Denied tool calls, as tool or tool(pattern): <PRIVATE-DENY-RULES>\n\nWhile auto mode is active');
+  const encoded = JSON.stringify({ t: reminder }).slice(1, -1);
+  assert.ok(s.findResiduals(encoded)['deny-rules'] >= 1); // the header rule and the .ssh line both see it
+  assert.deepEqual(s.findResiduals(JSON.stringify(s.sanitizeValue({ t: reminder + ' Johndoe' }))), {});
+  assert.equal(s.findResiduals('a johndoe b')['private-word'], 1);
+  const retold = 'rules:\n - Auto-mode denials: Read/Edit of `~/.ssh/**`, `~/.secretproj-keys/**`.\n - next point';
+  assert.equal(s.sanitizeString(retold), 'rules:\n<PRIVATE-DENY-RULES>\n - next point');
+  assert.equal(s.findResiduals(JSON.stringify(retold))['deny-rules'], 1);
 });

@@ -1,6 +1,7 @@
 // Secret / personal-data scrubber for the session archive. Keeps UUIDs (session ids, message ids) intact
 // so links between sessions and events survive.
 import os from 'node:os';
+import { findPrivateWords, loadPrivateWords } from '../ci/no-local-paths.mjs';
 
 const ALLOWED_EMAIL_DOMAINS = ['anthropic.com', 'example.com', 'example.org', 'example.net', 'exchange-hub.local', 'users.noreply.github.com'];
 
@@ -21,10 +22,16 @@ export function defaultIdentity() {
  * @param {{home:string, username:string, hostname:string}} opts.identity
  * @param {string[]} opts.literals exact secret values to remove (e.g. from .env files / env vars)
  */
-export function createSanitizer({ identity = defaultIdentity(), literals = [] } = {}) {
+export function createSanitizer({ identity = defaultIdentity(), literals = [], words = loadPrivateWords() } = {}) {
   const counts = {};
   const rules = [];
   const add = (label, re, replacer) => rules.push({ label, re, replacer });
+
+  // H34: the deny list of .claude/settings.local.json, as Claude Code repeats it in system reminders, goes as a whole —
+  // it names the private folders the project was isolated from. Works on decoded text and on encoded JSONL (\n).
+  // The header is matched exactly (no lazy scan, so no quadratic time on long lines); blank lines before items are allowed.
+  add('deny-rules', /(Denied tool calls(?:, as tool or tool\(pattern\))?:)((?:(?:\r?\n|\\r\\n|\\n)+- (?:(?!\\n)[^\r\n])*)+)/g,
+    (_m, header) => `${header} <PRIVATE-DENY-RULES>`);
 
   for (const lit of [...new Set(literals)].filter((l) => l && l.length >= 6).sort((a, b) => b.length - a.length)) {
     add('secret-literal', new RegExp(escapeRe(lit), 'g'), () => '<REDACTED:secret>');
@@ -67,10 +74,14 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [] } 
       add('home-path', new RegExp(escapeRe(v), 'gi'), () => '<HOME>');
     }
   }
-  // H33: any home directory, not only this machine's spelling of it — 8.3 short names (ALEXAN~1.KRI), other users,
+  // H33: any home directory, not only this machine's spelling of it — 8.3 short names (JOHNDO~1.DOE), other users,
   // the encoded project directory — so the archive passes the same patterns as tools/ci/no-local-paths.mjs
-  add('home-path', /[A-Za-z]:(?:\\+|\/+)Users(?:\\+|\/+)[^\\/"'`\s<>]*/gi, () => '<HOME>');
-  add('home-path', /(?<![A-Za-z0-9])\/[a-z]\/Users\/[^\\/"'`\s<>]*/gi, () => '<HOME>'); // Git Bash: forward slashes only
+  // a tool may wrap the line right inside the user name of a home path (Gradle wraps at a fixed width, see the tests):
+  // when the path ends at a line break, the first word of the indented next line belongs to it
+  // (indented or not); only name characters are taken, so at worst the first word of the next line goes too
+  const WRAP = String.raw`(?:(?:\r?\n|\\r\\n|\\n)[ \t]*[A-Za-z0-9._~-]+)?`;
+  add('home-path', new RegExp(String.raw`[A-Za-z]:(?:\\+|\/+)Users(?:(?:\\+|\/+)[^\\/"'\`\s<>]*)?(?![A-Za-z0-9])` + WRAP, 'gi'), () => '<HOME>');
+  add('home-path', new RegExp(String.raw`(?<![A-Za-z0-9])\/[a-z]\/Users\/[^\\/"'\`\s<>]*` + WRAP, 'gi'), () => '<HOME>'); // Git Bash
   add('home-path', /(?:\\)+Users(?:\\)+[^\\/"'`\s<>]*/gi, () => '<HOME>');
   add('home-path', /\b[A-Za-z]--Users-/g, () => '<HOME-ENC>-');
   if (identity.username && identity.username.length >= 3) {
@@ -85,6 +96,30 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [] } 
     add('hostname', new RegExp(`\\b${escapeRe(identity.hostname)}\\b`, 'gi'), () => '<HOST>');
   }
 
+  // an 8.3 short name anywhere (JOHNDO~1.DOE): it is built from the user name
+  add('home-path', /(?<![A-Za-z0-9])(?:[A-Z0-9]{6}~[0-9]|[A-Z0-9]{5}~[0-9]{2})(?:\.[A-Z0-9]{1,3})?(?![A-Za-z0-9])/g, () => '<SHORT-NAME>');
+
+  // H34: retellings of the same deny list (session summaries, notes) — any line naming the SSH folder as a denied path
+  const DENY_LINE = /\.ssh(?:[\\/*`]|$)/; // ~/.ssh/**, <HOME>\.ssh\…, `.ssh` — over-scrubbing a line about SSH is acceptable
+  function denyLines(s, count) {
+    if (!s.includes('.ssh')) return { out: s, n: 0 };
+    let n = 0;
+    const out = s.split(/(\r?\n|\\r\\n|\\n)/).map((seg, i) => (i % 2 === 0 && DENY_LINE.test(seg) ? (n++, '<PRIVATE-DENY-RULES>') : seg)).join('');
+    if (count && n) counts['deny-rules'] = (counts['deny-rules'] || 0) + n;
+    return { out, n };
+  }
+
+  /** H34: private words anywhere and in any case, from the ignored local list (tools/ci/no-local-paths.mjs). */
+  function replaceWords(s) {
+    const hits = findPrivateWords(s, words);
+    if (!hits.length) return s;
+    counts['private-word'] = (counts['private-word'] || 0) + hits.length;
+    let out = '';
+    let at = 0;
+    for (const h of hits) { out += s.slice(at, h.index) + '<PRIVATE>'; at = h.index + h.length; }
+    return out + s.slice(at);
+  }
+
   function sanitizeString(s) {
     if (typeof s !== 'string' || !s) return s;
     let out = s;
@@ -95,7 +130,7 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [] } 
         return rep;
       });
     }
-    return out;
+    return replaceWords(denyLines(out, true).out);
   }
 
   function sanitizeValue(v, key) {
@@ -131,6 +166,10 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [] } 
         if (rep !== m[0]) hits[r.label] = (hits[r.label] || 0) + 1;
       }
     }
+    const d = denyLines(text, false).n;
+    if (d) hits['deny-rules'] = (hits['deny-rules'] || 0) + d;
+    const w = findPrivateWords(text, words).length;
+    if (w) hits['private-word'] = w;
     return hits;
   }
 

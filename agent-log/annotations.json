@@ -245,6 +245,20 @@
       "role": "executor",
       "phase": "5",
       "outcome": "done: 5 сводок ревью в docs/reviews"
+    },
+    "a97f993652b882766": {
+      "task": "PR #12: ревью со свежим контекстом (H34, личные слова и список запретов)",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "5",
+      "outcome": "done: 3 major, 2 minor; главное — хеши коротких слов с длиной и первыми буквами перебираются"
+    },
+    "aeee1e72ea439db1b": {
+      "task": "PR #13: ревью со свежим контекстом (H34)",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "5",
+      "outcome": "done: 1 blocker (хеши H33 в main перебираются по словарю имён), 3 major, 4 minor"
     }
   }
 }
