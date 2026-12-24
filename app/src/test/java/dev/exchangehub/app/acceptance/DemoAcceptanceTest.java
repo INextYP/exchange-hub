@@ -171,6 +171,20 @@ class DemoAcceptanceTest extends AcceptanceTest {
         assertThat(list(mine.at("/items"))).extracting(t -> t.get("id").asString()).containsExactly(id.toString());
     }
 
+    /**
+     * Fresh-clone check of the README path (2026-12-24): right after start the seeded tasks still being submitted took the
+     * global «reject next» switch, so the scenario task completed and a seeded one was rejected. The scenario task must be
+     * the one rejected, whatever else is being submitted at that moment.
+     */
+    @Test
+    void sDemo12_rejectedScenarioRejectsItsOwnTaskEvenWhenAnotherSubmitGoesFirst() {
+        UUID other = createTask(Api.as("initiator2"), taskInput("OTHER-BEFORE-DEMO"));
+        UUID id = taskOf(run(Api.as("operator1"), "REJECTED"));
+        pump();
+        assertThat(state(id)).as("the scenario task").isEqualTo("REJECTED");
+        assertThat(state(other)).as("a task submitted at the same time").isNotEqualTo("REJECTED");
+    }
+
     @Test
     void sDemo7_delayedResultKeepsAcceptedWithTheHintThenCompletes() {
         UUID id = taskOf(run(Api.as("operator1"), "DELAYED_RESULT"));
