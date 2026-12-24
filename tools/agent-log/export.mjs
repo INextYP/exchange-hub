@@ -10,7 +10,7 @@ import { gitHead, gitRemoteUrl, isoLocal, readJson } from './lib.mjs';
 import { collect } from './registry.mjs';
 import { stripStats } from './analyze.mjs';
 import { createSanitizer, defaultIdentity } from './sanitize.mjs';
-import { loadIdentityHashes, loadPrivateWords, patterns as localPathPatterns, scanFiles } from '../ci/no-local-paths.mjs';
+import { loadPrivateWords, patterns as localPathPatterns, scanFiles } from '../ci/no-local-paths.mjs';
 import { createZip } from './zip.mjs';
 
 const SECRET_NAME = /(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|HMAC|PRIVATE_KEY|COOKIE)/i;
@@ -152,12 +152,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error('private-words.local.txt is missing or empty in this checkout: private words were neither scrubbed nor checked');
     process.exit(1);
   }
-  // H33/H34: the same patterns, hashed names and private words as the CI check of tracked files, plus this machine's names
+  // H33–H35: the same patterns as the CI check of tracked files, plus this machine's names and the local private words
   const id = defaultIdentity();
   const textEntries = r.entries.filter((e) => !/\.(png|zip)$/i.test(e.name))
     .map((e) => ({ name: e.name, text: Buffer.isBuffer(e.data) ? e.data.toString('utf8') : String(e.data) }));
   const leaks = scanFiles(textEntries, localPathPatterns({ username: id.username, hostname: id.hostname }),
-    loadIdentityHashes(), words);
+    words);
   if (leaks.length) {
     for (const l of leaks.slice(0, 50)) console.error(`${l.file}:${l.line} → ${l.pattern}`);
     console.error(`LOCAL PATHS OR MACHINE NAMES IN THE ARCHIVE: ${leaks.length}`);

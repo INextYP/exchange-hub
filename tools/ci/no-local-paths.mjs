@@ -1,11 +1,11 @@
 // Fails when a tracked file (or an archive entry) contains a local path or the machine's identity (H33).
-// The machine and user names cannot be written into the repository without leaking them, so the fixed patterns cover
-// paths, and the names of the machine that runs the check are added at run time (locally, and for the session archive).
+// The machine and user names cannot be written into the repository without leaking them — not even as hashes, which a
+// dictionary of names reverses (H35) — so CI checks the fixed path patterns, and the names of the machine that runs the
+// check and the private words of the ignored local list are added at run time (locally, and for the session archive).
 //
 //   node tools/ci/no-local-paths.mjs            # scans `git ls-files`
-//   node tools/ci/no-local-paths.mjs --no-identity   # the fixed patterns, the hashed names and private words (what CI checks)
+//   node tools/ci/no-local-paths.mjs --no-identity   # the fixed patterns and local private words, without this machine's names (what CI runs)
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,18 +33,12 @@ export function patterns(identity = {}) {
   return p;
 }
 
-const sha256 = (s) => createHash('sha256').update(s.toLowerCase()).digest('hex');
-
-/** Hashes of the development machine's names (`identity-hashes.json`): found in CI without writing the names down. */
-export function loadIdentityHashes(file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'identity-hashes.json')) {
-  return fs.existsSync(file) ? new Set(JSON.parse(fs.readFileSync(file, 'utf8')).sha256) : new Set();
-}
 
 /**
  * H34: private words (names, folder names) are found anywhere and in any case, also inside other words and split from a
  * path by a line wrap. They live only in an ignored local file (`${PRIVATE_WORDS_FILE}`, one word per line): no form
  * of them — not even a hash, which short words do not survive — is written into the repository. Without the file
- * (in CI) the list is empty and only the patterns and the hashed machine names are checked.
+ * (in CI) the list is empty and only the patterns are checked.
  */
 export const PRIVATE_WORDS_FILE = 'private-words.local.txt';
 
@@ -70,32 +64,22 @@ export function findPrivateWords(text, words) {
 }
 
 /** @returns {{line:number, pattern:string}[]} */
-export function scanText(text, pats, hashes = new Set(), words = []) {
+export function scanText(text, pats, words = []) {
   const hits = [];
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
     for (const { name, re } of pats) if (re.test(lines[i])) hits.push({ line: i + 1, pattern: name });
-    if (hashes.size) {
-      // every word, and the parts of dotted / underscored / hyphenated words, against the hashed names
-      const tokens = new Set();
-      for (const w of lines[i].split(/[^A-Za-z0-9_.-]+/)) {
-        if (w.length < 3) continue;
-        tokens.add(w);
-        for (const part of w.split(/[_.-]+/)) if (part.length >= 3) tokens.add(part);
-      }
-      for (const t of tokens) if (hashes.has(sha256(t))) { hits.push({ line: i + 1, pattern: 'hashed machine or user name' }); break; }
-    }
     if (words.length && findPrivateWords(lines[i], words).length) hits.push({ line: i + 1, pattern: 'private word' });
   }
   return hits;
 }
 
 /** @param {{name:string, text:string}[]} files */
-export function scanFiles(files, pats, hashes = new Set(), words = []) {
+export function scanFiles(files, pats, words = []) {
   const findings = [];
   for (const f of files) {
     if (ALLOWED.some((a) => a.test(f.name))) continue;
-    for (const h of scanText(f.text, pats, hashes, words)) findings.push({ file: f.name, ...h });
+    for (const h of scanText(f.text, pats, words)) findings.push({ file: f.name, ...h });
   }
   return findings;
 }
@@ -119,7 +103,7 @@ export function trackedFiles(repo) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
   const identity = process.argv.includes('--no-identity') ? {} : { username: os.userInfo().username, hostname: os.hostname() };
-  const findings = scanFiles(trackedFiles(repo), patterns(identity), loadIdentityHashes(), loadPrivateWords());
+  const findings = scanFiles(trackedFiles(repo), patterns(identity), loadPrivateWords());
   if (findings.length) {
     // the matched text itself is not printed: it is what must not leak
     for (const f of findings) console.error(`${f.file}:${f.line} → ${f.pattern}`);
