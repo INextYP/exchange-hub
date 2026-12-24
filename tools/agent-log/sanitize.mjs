@@ -100,11 +100,14 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [], w
   add('home-path', /(?<![A-Za-z0-9])(?:[A-Z0-9]{6}~[0-9]|[A-Z0-9]{5}~[0-9]{2})(?:\.[A-Z0-9]{1,3})?(?![A-Za-z0-9])/g, () => '<SHORT-NAME>');
 
   // H34: retellings of the same deny list (session summaries, notes) — any line naming the SSH folder as a denied path
-  const DENY_LINE = /\.ssh(?:[\\/*`]|$)/; // ~/.ssh/**, <HOME>\.ssh\…, `.ssh` — over-scrubbing a line about SSH is acceptable
+  // (~/.ssh/**, <HOME>\.ssh\…, `.ssh`; over-scrubbing a line about SSH is acceptable). In the re-scan of encoded JSONL a
+  // backslash before a quote is JSON escaping of the quote (".ssh" written as .ssh\"), not a path separator
+  const DENY_LINE = /\.ssh(?:[\\/*`]|$)/;
+  const DENY_LINE_ENCODED = /\.ssh(?:[/*`]|\\(?!")|$)/;
   function denyLines(s, count) {
     if (!s.includes('.ssh')) return { out: s, n: 0 };
     let n = 0;
-    const out = s.split(/(\r?\n|\\r\\n|\\n)/).map((seg, i) => (i % 2 === 0 && DENY_LINE.test(seg) ? (n++, '<PRIVATE-DENY-RULES>') : seg)).join('');
+    const out = s.split(/(\r?\n|\\r\\n|\\n)/).map((seg, i) => (i % 2 === 0 && (count ? DENY_LINE : DENY_LINE_ENCODED).test(seg) ? (n++, '<PRIVATE-DENY-RULES>') : seg)).join('');
     if (count && n) counts['deny-rules'] = (counts['deny-rules'] || 0) + n;
     return { out, n };
   }

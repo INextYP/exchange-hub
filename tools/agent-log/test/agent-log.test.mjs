@@ -230,6 +230,8 @@ test('H34: private words anywhere become <PRIVATE>, the settings deny list goes 
   assert.equal(s.sanitizeString('cd ABCDE~12.TXT'), 'cd <SHORT-NAME>');
   assert.equal(s.sanitizeString('Denied tool calls, as tool or tool(pattern):\n\n- Bash(x)\nend'), 'Denied tool calls, as tool or tool(pattern): <PRIVATE-DENY-RULES>\nend');
   assert.equal(s.sanitizeString('a\nkey at <HOME>\\.ssh\\id_x\nb'), 'a\n<PRIVATE-DENY-RULES>\nb');
+  assert.deepEqual(s.findResiduals(JSON.stringify(s.sanitizeString('grep -c "\\.ssh" file'))), {}); // escaped quote, not a path
+  assert.equal(s.sanitizeString('p "X:\\h\\.ssh\\" q'), '<PRIVATE-DENY-RULES>'); // decoded: a backslash before a quote is still a path
   const long = 'Denied tool calls'.repeat(20000);
   const t0 = Date.now(); s.sanitizeString(long); assert.ok(Date.now() - t0 < 1000, 'linear on long lines');
   assert.deepEqual(s.findResiduals(JSON.stringify(s.sanitizeString('pattern C:/Users\nnext line'))), {}); // a bare drive-Users mention
