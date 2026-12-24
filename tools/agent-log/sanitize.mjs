@@ -100,7 +100,8 @@ export function createSanitizer({ identity = defaultIdentity(), literals = [], w
   add('home-path', /(?<![A-Za-z0-9])(?:[A-Z0-9]{6}~[0-9]|[A-Z0-9]{5}~[0-9]{2})(?:\.[A-Z0-9]{1,3})?(?![A-Za-z0-9])/g, () => '<SHORT-NAME>');
 
   // H34: retellings of the same deny list (session summaries, notes) — any line naming the SSH folder as a denied path
-  const DENY_LINE = /\.ssh(?:[\\/*`]|$)/; // ~/.ssh/**, <HOME>\.ssh\…, `.ssh` — over-scrubbing a line about SSH is acceptable
+  // a backslash before a quote is JSON escaping of the quote (".ssh" in encoded JSONL), not a path separator
+  const DENY_LINE = /\.ssh(?:[/*`]|\\(?!")|$)/; // ~/.ssh/**, <HOME>\.ssh\…, `.ssh` — over-scrubbing a line about SSH is acceptable
   function denyLines(s, count) {
     if (!s.includes('.ssh')) return { out: s, n: 0 };
     let n = 0;
