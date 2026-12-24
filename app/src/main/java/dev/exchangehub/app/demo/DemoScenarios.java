@@ -59,8 +59,8 @@ final class DemoScenarios {
                     List.of("Задание «Не выполнено — нужно ваше действие»",
                             "Счётчик «Нужно ваше действие» в шапке у инициатора",
                             "Оператор: задание в очереди проблем"),
-                    faults("rejectContentNext", 1), true,
-                    "Следующая отправка будет отклонена. Откройте экран инициатора: появится «Нужно ваше действие»."),
+                    Map.of(), true,
+                    "Задание будет отклонено внешней системой. Откройте экран инициатора: появится «Нужно ваше действие»."),
             new Scenario("RESULT_AFTER_MANUAL_CLOSE", "Результат пришёл после ручного закрытия", "D06",
                     "Исполнение займёт две минуты. Оператор закрывает задание вручную, а настоящий результат приходит позже и поднимает флаг расхождения.",
                     List.of("Карточка оператора: закройте задание вручную с причиной",
@@ -90,6 +90,15 @@ final class DemoScenarios {
 
     static Optional<Scenario> find(String id) {
         return ALL.stream().filter(s -> s.id().equals(id)).findFirst();
+    }
+
+    /**
+     * Reference of the scenario task. The rejected scenario does not use the emulator's global «reject next» switch: a
+     * submission of any other task at that moment (right after start the seeded ones are still being sent) would take it.
+     * The emulator rejects content whose reference starts with {@code REJECT}, so exactly this task is rejected.
+     */
+    static String reference(Scenario s, String suffix) {
+        return (s.id().equals("REJECTED") ? "REJECT-DEMO-" : "DEMO-" + s.id().substring(0, 4) + "-") + suffix;
     }
 
     /** What every scenario task looks like: valid, below the amount limit, recognisable in the registry. */

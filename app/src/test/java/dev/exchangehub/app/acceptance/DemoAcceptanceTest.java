@@ -118,7 +118,7 @@ class DemoAcceptanceTest extends AcceptanceTest {
     void sDemo4_everyScenarioCreatesATaskOfInitiator1AndSwitchesItsFaultOnFromAResetState() {
         Api op = Api.as("operator1");
         Map<String, String> fault = Map.of("LOST_RESPONSE", "/loseResponseNext", "UNAVAILABLE", "/unavailable",
-                "DUPLICATE_DELIVERY", "/duplicateDeliveryNext", "DELAYED_RESULT", "/resultDelayMs", "REJECTED", "/rejectContentNext",
+                "DUPLICATE_DELIVERY", "/duplicateDeliveryNext", "DELAYED_RESULT", "/resultDelayMs",
                 "RESULT_AFTER_MANUAL_CLOSE", "/executionDelayMs", "MISSING_EXTERNALLY", "/executionDelayMs");
         for (String s : SCENARIOS) {
             Api.Res r = run(op, s);
@@ -127,6 +127,11 @@ class DemoAcceptanceTest extends AcceptanceTest {
             assertThat(r.at("/message").asString()).as("message of %s", s).isNotBlank();
             if (s.equals("GARBAGE_MESSAGE")) {
                 assertThat(r.at("/taskId").isNull()).isTrue();
+            } else if (s.equals("REJECTED")) {
+                // no global switch: the emulator rejects this task by its reference (sDemo12)
+                UUID id = UUID.fromString(r.at("/taskId").asString());
+                assertThat(Api.as("initiator1").get("/api/tasks/" + id).at("/reference").asString()).startsWith("REJECT");
+                assertThat(emulator.faults().at("/rejectContentNext").asInt()).isZero();
             } else {
                 UUID id = UUID.fromString(r.at("/taskId").asString());
                 assertThat(Api.as("initiator1").get("/api/tasks/" + id).status()).as("%s: owned by initiator1", s).isEqualTo(200);
@@ -140,9 +145,9 @@ class DemoAcceptanceTest extends AcceptanceTest {
         // a run starts from a clean state: the switch of the previous scenario does not survive
         run(op, "UNAVAILABLE");
         assertThat(emulator.faults().at("/unavailable").asBoolean()).isTrue();
-        run(op, "REJECTED");
+        run(op, "DUPLICATE_DELIVERY");
         assertThat(emulator.faults().at("/unavailable").asBoolean()).isFalse();
-        assertThat(emulator.faults().at("/rejectContentNext").asInt()).isEqualTo(1);
+        assertThat(emulator.faults().at("/duplicateDeliveryNext").asInt()).isEqualTo(1);
     }
 
     @Test
@@ -201,7 +206,7 @@ class DemoAcceptanceTest extends AcceptanceTest {
     @Test
     void sDemo8_scenarioRunsAndEveryChangeAreAuditedWithTheOperatorAsActor() {
         Api op = Api.as("operator1");
-        UUID id = taskOf(run(op, "REJECTED"));
+        UUID id = taskOf(run(op, "DELAYED_RESULT")); // a scenario that switches a fault on (REJECTED no longer does, sDemo12)
         assertThat(op.put("/api/demo/faults", Map.of("duplicateDeliveryNext", 2)).status()).isEqualTo(200);
         assertThat(op.post("/api/demo/faults/reset", null).status()).isEqualTo(200);
         assertThat(op.post("/api/demo/inject-garbage", null).status()).isEqualTo(202);
@@ -214,11 +219,11 @@ class DemoAcceptanceTest extends AcceptanceTest {
         assertThat(entries).extracting(e -> e.get("action").asString())
                 .contains("DEMO_SCENARIO_RUN", "DEMO_FAULTS_SET", "DEMO_FAULTS_RESET", "DEMO_INJECT_GARBAGE", "DEMO_FORGET");
         JsonNode run = entries.stream().filter(e -> e.get("action").asString().equals("DEMO_SCENARIO_RUN")
-                && e.at("/details/scenarioId").asString().equals("REJECTED")).findFirst().orElseThrow();
+                && e.at("/details/scenarioId").asString().equals("DELAYED_RESULT")).findFirst().orElseThrow();
         assertThat(run.at("/taskId").asString()).isEqualTo(id.toString());
-        assertThat(run.at("/details/scenarioId").asString()).isEqualTo("REJECTED");
+        assertThat(run.at("/details/scenarioId").asString()).isEqualTo("DELAYED_RESULT");
         assertThat(run.at("/details/taskId").asString()).isEqualTo(id.toString());
-        assertThat(run.at("/details/faults/rejectContentNext").asInt()).isEqualTo(1);
+        assertThat(run.at("/details/faults/resultDelayMs").asLong()).isPositive();
     }
 
     @Test

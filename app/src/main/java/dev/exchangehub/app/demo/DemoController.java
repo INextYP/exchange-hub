@@ -141,7 +141,7 @@ class DemoController {
                 faults = emulator.setFaults(f);
             }
             if (s.createsTask()) {
-                String reference = "DEMO-" + s.id().substring(0, 4) + "-" + ids.next().toString().substring(0, 6).toUpperCase();
+                String reference = DemoScenarios.reference(s, ids.next().toString().substring(0, 6).toUpperCase());
                 taskId = tasks.createOnBehalf(DemoScenarios.DEMO_INITIATOR, CurrentUser.of(auth).username(), s.id(),
                         DemoScenarios.taskType(), reference, DemoScenarios.taskAmount(), "Демо-сценарий " + s.id()).id();
             } else {
