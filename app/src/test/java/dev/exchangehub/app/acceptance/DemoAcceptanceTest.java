@@ -127,15 +127,16 @@ class DemoAcceptanceTest extends AcceptanceTest {
             assertThat(r.at("/message").asString()).as("message of %s", s).isNotBlank();
             if (s.equals("GARBAGE_MESSAGE")) {
                 assertThat(r.at("/taskId").isNull()).isTrue();
-            } else if (s.equals("REJECTED")) {
+                continue;
+            }
+            UUID id = UUID.fromString(r.at("/taskId").asString());
+            assertThat(Api.as("initiator1").get("/api/tasks/" + id).status()).as("%s: owned by initiator1", s).isEqualTo(200);
+            assertThat(Api.as("initiator2").get("/api/tasks/" + id).status()).isEqualTo(404);
+            if (s.equals("REJECTED")) {
                 // no global switch: the emulator rejects this task by its reference (sDemo12)
-                UUID id = UUID.fromString(r.at("/taskId").asString());
                 assertThat(Api.as("initiator1").get("/api/tasks/" + id).at("/reference").asString()).startsWith("REJECT");
                 assertThat(emulator.faults().at("/rejectContentNext").asInt()).isZero();
             } else {
-                UUID id = UUID.fromString(r.at("/taskId").asString());
-                assertThat(Api.as("initiator1").get("/api/tasks/" + id).status()).as("%s: owned by initiator1", s).isEqualTo(200);
-                assertThat(Api.as("initiator2").get("/api/tasks/" + id).status()).isEqualTo(404);
                 JsonNode applied = emulator.faults().json();
                 JsonNode reported = r.at("/faults");
                 assertThat(isOn(reported.at(fault.get(s)))).as("%s fault in response", s).isTrue();
@@ -187,7 +188,7 @@ class DemoAcceptanceTest extends AcceptanceTest {
         UUID id = taskOf(run(Api.as("operator1"), "REJECTED"));
         pump();
         assertThat(state(id)).as("the scenario task").isEqualTo("REJECTED");
-        assertThat(state(other)).as("a task submitted at the same time").isNotEqualTo("REJECTED");
+        assertThat(state(other)).as("a task submitted at the same time went through").isEqualTo("COMPLETED");
     }
 
     @Test
