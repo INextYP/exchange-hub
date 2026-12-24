@@ -259,6 +259,20 @@
       "role": "reviewer",
       "phase": "5",
       "outcome": "done: 1 blocker (хеши H33 в main перебираются по словарю имён), 3 major, 4 minor"
+    },
+    "a6b9bd8d6e24beb01": {
+      "task": "PR #14: ревью со свежим контекстом (ложное срабатывание проверки архива)",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "5",
+      "outcome": "done: 1 minor (исключение для кавычки только в повторной проверке), исправлено"
+    },
+    "a4e2ea4e0a307a2e4": {
+      "task": "PR #15: ревью со свежим контекстом (сценарий «Отклонено», проверка свежим клоном)",
+      "model": "claude-opus-5-5",
+      "role": "reviewer",
+      "phase": "5",
+      "outcome": "done: 1 minor, 1 nit, исправлены"
     }
   }
 }
