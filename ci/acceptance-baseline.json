@@ -1,6 +1,6 @@
 {
   "note": "Acceptance ratchet baseline: tests that must stay green. Update with `pnpm acceptance:baseline` in the PR that turns tests green.",
-  "green": 109,
+  "green": 110,
   "tests": [
     "AccessControlAcceptanceTest.sSec14_supervisorCannotReadOperatorOnlyRoutes",
     "AccessControlAcceptanceTest.sSec1_initiatorCannotSeeSomeoneElsesTask",
@@ -20,6 +20,7 @@
     "ConcurrencyAcceptanceTest.sRace5_aClaimedRecordIsInvisibleToAnotherWorker",
     "DemoAcceptanceTest.sDemo10_anUnreachableEmulatorIsAnHonest503",
     "DemoAcceptanceTest.sDemo11_aScenarioTaskIsMarkedAndItsCreationIsAuditedUnderTheOperatorNotTheInitiator",
+    "DemoAcceptanceTest.sDemo12_rejectedScenarioRejectsItsOwnTaskEvenWhenAnotherSubmitGoesFirst",
     "DemoAcceptanceTest.sDemo1_onlyTheOperatorChangesDemoStateAndSupervisorMayReadExecutions",
     "DemoAcceptanceTest.sDemo2_whenDemoIsDisabledEveryDemoRouteAnswers404DemoDisabled",
     "DemoAcceptanceTest.sDemo3_theCatalogueHasEightScenariosWithTextsAndWhatToWatch",
